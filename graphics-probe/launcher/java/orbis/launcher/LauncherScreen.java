@@ -1336,6 +1336,12 @@ class LauncherScreen {
                     String name = accountName(id);
                     boolean offline = isOfflineAccount(id);
                     try {
+                        if (!offline && !isMicrosoftAccount(id)) {
+                            try { new ElyByAuthClient(accounts()).invalidate(id); }
+                            catch (IOException unavailable) {
+                                System.err.println("launcher: Ely.by remote sign-out unavailable; clearing local credentials");
+                            }
+                        }
                         accounts().remove(id);
                         setStatus(offline ? "Removed offline account " + name + "."
                                 : "Signed out " + name + "." + (offlineAvailable() ? "" : " Offline accounts are removed until you sign in again."), GOOD);
