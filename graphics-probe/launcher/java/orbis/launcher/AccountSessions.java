@@ -3,7 +3,7 @@ package orbis.launcher;
 import java.io.IOException;
 import java.nio.file.Path;
 
-/** Selects the correct identity provider without treating Ely.by as offline or Microsoft. */
+/** Selects the correct identity provider for Ely.by and offline accounts. */
 final class AccountSessions {
     private AccountSessions() { }
 
@@ -12,7 +12,7 @@ final class AccountSessions {
         if (account == null) throw new IOException("The selected account no longer exists.");
         return switch (account.kind()) {
             case "elyby" -> new ElyByAuthClient(accounts).refresh(accountId);
-            case "microsoft", "offline" -> new MicrosoftAuthClient(accounts, home).refresh(accountId);
+            case "offline" -> accounts.offlineSession(accountId);
             default -> throw new IOException("Unsupported account provider.");
         };
     }

@@ -3,7 +3,7 @@
 This guide is for developers and release maintainers. For installation and everyday use,
 see the [player guide](../README.md). Run the commands below from the repository root.
 
-Minecraft Java launcher and runtime integration for PS4/Orbis. Includes Microsoft sign-in, version/modpack management, controller input, desktop support and PKG assembly. Players use their own account that owns Minecraft: Java Edition; no account is pre-created.
+Minecraft Java launcher and runtime integration for PS4/Orbis. Includes Ely.by sign-in, version/modpack management, controller input, desktop support and PKG assembly. Players use their own Ely.by account; no account is pre-created.
 
 The graphics port uses native radeonsi for OpenGL and RADV for Vulkan. Zink is excluded by the native driver audit. JDK 17, 21 and 25 are reconstructed from pinned upstream source plus the Orbis patches in [orbis-openjdk](https://github.com/CyreneLauncher/orbis-openjdk).
 
@@ -20,7 +20,7 @@ export BOOT_JDK17=/path/to/host-jdk17
 export BOOT_JDK21=/path/to/host-jdk21
 export BOOT_JDK25=/path/to/host-jdk25
 export PKGTOOL=/path/to/PkgTool.Core.dll
-# ORBIS_MSA_CLIENT_ID is optional; without it, Microsoft sign-in is disabled and Ely.by remains available.
+# No Microsoft sign-in is included in this Ely.by-only build.
 ./orbis doctor
 ./orbis build
 ```
@@ -62,7 +62,7 @@ gh release download v01.06 -R CyreneLauncher/CyreneLauncher \
 
 ## GitHub Actions
 
-Both workflows run on **GitHub-hosted Ubuntu 24.04**. No self-hosted runner, local SDK paths or local build cache is required. `ORBIS_MSA_CLIENT_ID` is optional (omit it for an Ely.by-only build; Microsoft sign-in will be unavailable). While the pinned CyreneLauncher component repositories are private, `CYRENE_RELEASES_TOKEN` is required with read access to their source and releases. Player passwords and account tokens are never supplied to CI.
+Both workflows run on **GitHub-hosted Ubuntu 24.04**. No self-hosted runner, local SDK paths or local build cache is required. No Microsoft client ID is required for this Ely.by-only build. While the pinned CyreneLauncher component repositories are private, `CYRENE_RELEASES_TOKEN` is required with read access to their source and releases. Player passwords and account tokens are never supplied to CI.
 
 `Build Cyrene Launcher` provisions LLVM 18, pinned Temurin host JDKs, .NET 8, OpenOrbis v0.5.4 and payload SDK v0.9. SDK archive SHA-256 values and the accepted OpenOrbis ABI files are checked before compilation. The PKG CLI is built from pinned OpenOrbis/LibOrbisPkg source. These upstream SDKs match the installed build inputs; no custom SDK fork is needed.
 

@@ -30,7 +30,7 @@ import static org.lwjgl.glfw.GLFW.*;
  * The launcher's screen: the instance with Play, Mods, Settings and Quit; the installed mods; a
  * Modrinth browser for mods and modpacks with each project's description, gallery and versions,
  * whose installs are checked for the console first (ModInstaller, PackInstaller); and the accounts
- * with Microsoft sign-in by QR code. Controller, keyboard and mouse all work: the mouse through
+ * with Ely.by sign-in. Controller, keyboard and mouse all work: the mouse through
  * regions each frame records (Clicks). Network and file work runs on background threads; its
  * results are applied on this, the GL thread.
  */
@@ -110,9 +110,6 @@ class LauncherScreen {
     private AccountStore accounts;
     private String pendingElyByUsername = "", pendingElyByPassword = "";
     private Input.Source editSource = Input.Source.KEYBOARD;
-    private MicrosoftAuthClient.DeviceSession login;
-    private boolean[][] loginQr;
-    private boolean loginPolling;
     private String accountRemovePending;
 
     // Mods page.
@@ -203,7 +200,6 @@ class LauncherScreen {
                     applyEvents("", input.events());
                     applyMouse(input.mouse());
                     pollSystemKeyboard();
-                    pollMicrosoftLogin();
                     glfwGetFramebufferSize(window, w, h);
                     frame(w[0], h[0]);
                 } catch (RuntimeException | LinkageError | AssertionError failure) {
@@ -298,9 +294,6 @@ class LauncherScreen {
         return false;
     }
 
-    MicrosoftAuthClient authClient() throws IOException {
-        return new MicrosoftAuthClient(accounts(), config.home);
-    }
 
     // ------------------------------------------------------------------ input
 
@@ -345,7 +338,7 @@ class LauncherScreen {
                 break;
             }
             if (login != null) {
-                if (action == Input.Action.BACK) { cancelMicrosoftLogin(); break; }
+                break;
                 continue;
             }
             if (cloneOptions) {
@@ -526,7 +519,7 @@ class LauncherScreen {
                     AccountStore.Account account = accounts().putOffline(value);
                     accounts().selectDefault(account.id());
                     selected = accountList().indexOf(account);
-                    setStatus("Playing offline as " + account.username() + ". Authenticated servers require your Microsoft account.", GOOD);
+                    setStatus("Playing offline as " + account.username() + ". Authenticated servers require a supported online account.", GOOD);
                 } catch (IOException | IllegalArgumentException failure) {
                     setStatus("Cannot add offline account: " + failure.getMessage(), ERROR);
                 }
@@ -702,7 +695,7 @@ class LauncherScreen {
     /** No dialog, edit or work in progress: a click may change the page directly. */
     private boolean idle() {
         return !busy && !editor.active() && !systemKeyboardOpen && removePending == null && instanceRemovePending == null
-                && accountRemovePending == null && login == null && !cloneOptions && plan == null && pack == null
+                && accountRemovePending == null && !cloneOptions && plan == null && pack == null
                 && galleryOpen < 0 && sharePreview == null;
     }
 
@@ -789,7 +782,7 @@ class LauncherScreen {
             case VERSIONS -> 1 + catalog.size();
             case SETTINGS -> SETTINGS_ROWS;
             case CREATE -> 2;
-            case ACCOUNTS -> accountList().size() + (offlineAvailable() ? 3 : 2);
+            case ACCOUNTS -> accountList().size() + (offlineAvailable() ? 2 : 1);
             case MODS -> 1 + mods.size();
             case BROWSE -> browseRows();
             case PROJECT -> 1;
@@ -817,9 +810,8 @@ class LauncherScreen {
             case ACCOUNTS -> {
                 List<AccountStore.Account> list = accountList();
                 if (selected < list.size()) makeDefault(list.get(selected));
-                else if (selected == list.size()) startMicrosoftLogin();
-                else if (selected == list.size() + 1) beginEdit(Field.ELYBY_USERNAME, source);
-                else if (offlineAvailable() && selected == list.size() + 2) beginEdit(Field.OFFLINE_NAME, source);
+                else if (selected == list.size()) beginEdit(Field.ELYBY_USERNAME, source);
+                else if (offlineAvailable() && selected == list.size() + 1) beginEdit(Field.OFFLINE_NAME, source);
             }
             case SETTINGS -> {
                 switch (selected) {
@@ -1259,20 +1251,16 @@ class LauncherScreen {
         catch (IOException unavailable) { return false; }
     }
 
-    private boolean isMicrosoftAccount(String id) {
-        return accountList().stream().anyMatch(a -> a.id().equals(id) && "microsoft".equals(a.kind()));
-    }
-
     private boolean isOfflineAccount(String id) {
         return accountList().stream().anyMatch(a -> a.id().equals(id) && "offline".equals(a.kind()));
     }
 
-    /** The selected Microsoft account's skin face, fetched in the background; 0 until available. */
+    /** The selected account's skin face, fetched in the background; 0 until available. */
     private int faceTexture() {
         String uuid;
         try {
             String id = accounts().defaultAccountId();
-            uuid = accountList().stream().filter(a -> a.id().equals(id) && "microsoft".equals(a.kind())).map(AccountStore.Account::uuid).findFirst().orElse(null);
+            uuid = accountList().stream().filter(a -> a.id().equals(id) && !"offline".equals(a.kind())).map(AccountStore.Account::uuid).findFirst().orElse(null);
         } catch (IOException failure) { return 0; }
         if (uuid == null) return 0;
         Integer known = faces.get(uuid);
@@ -1335,7 +1323,7 @@ class LauncherScreen {
                 if (removeConfirmed) {
                     String name = accountName(id);
                     boolean offline = isOfflineAccount(id);
-                    if (!offline && !isMicrosoftAccount(id)) {
+                    if (!offline) {
                         background("Signing out of Ely.by...", () -> {
                             try { new ElyByAuthClient(accounts()).invalidate(id); }
                             catch (IOException unavailable) {
@@ -1350,8 +1338,7 @@ class LauncherScreen {
                     } else {
                         try {
                             accounts().remove(id);
-                            setStatus(offline ? "Removed offline account " + name + "."
-                                    : "Signed out " + name + "." + (offlineAvailable() ? "" : " Offline accounts are removed until you sign in again."), GOOD);
+                            setStatus("Removed offline account " + name + ".", GOOD);
                         } catch (IOException failure) { setStatus("Cannot remove account: " + failure.getMessage(), ERROR); }
                         selected = Math.min(selected, items() - 1);
                     }
@@ -1362,64 +1349,6 @@ class LauncherScreen {
         }
     }
 
-    private record LoginStart(MicrosoftAuthClient.DeviceSession session, boolean[][] qr) { }
-
-    private void startMicrosoftLogin() {
-        background("Contacting Microsoft...", () -> {
-            MicrosoftAuthClient.DeviceSession session = authClient().beginLogin();
-            return new LoginStart(session, LoginQr.encode(session.verificationUri()));
-        }, start -> {
-            login = start.session();
-            loginQr = start.qr();
-            setStatus("Waiting for sign-in on your phone or computer...", DIM);
-        });
-    }
-
-    /** Polls Microsoft no sooner than the server's interval; one poll at a time. */
-    protected void pollMicrosoftLogin() {
-        MicrosoftAuthClient.DeviceSession session = login;
-        if (session == null || loginPolling) return;
-        Instant now = Instant.now();
-        if (now.isBefore(session.nextPollAt()) && now.isBefore(session.expiresAt())) return;
-        loginPolling = true;
-        System.err.println("launcher: sign-in poll scheduled");
-        worker.execute(() -> {
-            AccountStore.Session signedIn = null;
-            Exception error = null;
-            try { signedIn = authClient().pollLogin(session); }
-            catch (Exception failure) { error = failure; }
-            catch (Throwable unexpected) {
-                System.err.println("launcher: sign-in failed unexpectedly");
-                unexpected.printStackTrace();
-                error = new IOException("Unexpected error: " + unexpected);
-            }
-            AccountStore.Session result = signedIn;
-            Exception failed = error;
-            results.add(() -> {
-                loginPolling = false;
-                if (login != session) return;
-                if (failed == null && result == null) return;
-                System.err.println("launcher: sign-in ended: " + (failed == null ? "signed in"
-                        : failed instanceof MicrosoftAuthClient.AuthException auth ? auth.category() + " at " + auth.stage()
-                        : failed.getClass().getSimpleName()));
-                login = null;
-                loginQr = null;
-                if (failed == null) setStatus("Signed in as " + result.username() + ".", GOOD);
-                else if (!(failed instanceof CancellationException))
-                    setStatus("Sign-in failed: " + failed.getMessage(), ERROR);
-                input.releaseBarrier();
-            });
-        });
-    }
-
-    private void cancelMicrosoftLogin() {
-        MicrosoftAuthClient.DeviceSession session = login;
-        login = null;
-        loginQr = null;
-        try { authClient().cancelLogin(session); } catch (IOException ignored) { /* Nothing was saved. */ }
-        setStatus("Sign-in cancelled.", WARN);
-        input.releaseBarrier();
-    }
 
     // ------------------------------------------------------------------ mods
 
@@ -1969,7 +1898,6 @@ class LauncherScreen {
         if (removePending != null) drawRemoveDialog(s);
         if (instanceRemovePending != null) drawInstanceRemoveDialog(s);
         if (accountRemovePending != null) drawAccountRemoveDialog(s);
-        if (login != null) drawLoginDialog(s);
         if (sharePreview != null) drawShareLog(s);
         if (cloneOptions) drawCloneOptions(s);
         if (plan != null) drawPlanDialog(s);
@@ -2482,13 +2410,11 @@ class LauncherScreen {
             String provider = switch (account.kind()) {
                 case "offline" -> "Offline account";
                 case "elyby" -> "Ely.by account";
-                default -> "Microsoft account";
+                default -> account.kind() + " account";
             };
             rows.add(account.username() + "   " + provider + (isDefault ? "   (in use)" : ""));
             colors.add(TEXT);
         }
-        rows.add("Add Microsoft account");
-        colors.add(ACCENT_HI);
         rows.add("Add Ely.by account");
         colors.add(ACCENT_HI);
         if (offlineAvailable()) {
@@ -2570,25 +2496,6 @@ class LauncherScreen {
         }
     }
 
-    private void drawLoginDialog(float s) {
-        MicrosoftAuthClient.DeviceSession session = login;
-        float x = 260 * s, y = 230 * s, w = 1400 * s, h = 640 * s;
-        dialog(x, y, w, h);
-        r.text("SIGN IN WITH MICROSOFT", x + 40 * s, y + 35 * s, 3.5f * s, TEXT);
-        if (loginQr != null) LoginQr.draw(r, loginQr, x + 40 * s, y + 100 * s, 480 * s);
-        float tx = x + 580 * s;
-        r.text("1. Scan the code or open:", tx, y + 110 * s, 2.6f * s, DIM);
-        r.text(r.fit(session.verificationUri(), w - 620 * s, 3.2f * s), tx, y + 150 * s, 3.2f * s, ACCENT_HI);
-        r.text("2. Enter this code:", tx, y + 230 * s, 2.6f * s, DIM);
-        r.text(session.userCode(), tx, y + 275 * s, 6 * s, TEXT);
-        long left = Math.max(0, Duration.between(Instant.now(), session.expiresAt()).getSeconds());
-        r.text(String.format("Code expires in %d:%02d", left / 60, left % 60), tx, y + 400 * s, 2.6f * s,
-                left < 60 ? WARN : DIM);
-        r.text("3. Sign in with the account that owns Minecraft.", tx, y + 450 * s, 2.6f * s, DIM);
-        r.roundRect(tx, y + 545 * s, 260 * s, 60 * s, 12 * s, PANEL);
-        r.text("Cancel", tx + 30 * s, y + 557 * s, 3 * s, TEXT);
-        hit(tx, y + 545 * s, 260 * s, 60 * s, null, Input.Action.BACK);
-    }
 
     private void drawAccountRemoveDialog(float s) {
         float x = 380 * s, y = 340 * s;
@@ -2597,7 +2504,7 @@ class LauncherScreen {
         r.text(r.fit((offline ? "Remove " : "Sign out ") + accountName(accountRemovePending) + "?", 1080 * s, 3.5f * s),
                 x + 35 * s, y + 35 * s, 3.5f * s, TEXT);
         r.text(offline ? "This offline profile is removed. Your worlds and instances are kept."
-                : isMicrosoftAccount(accountRemovePending) ? "Signing out your last Microsoft account also removes offline accounts."
+                
                 : "This removes the saved Ely.by session. You can sign in again later.", x + 35 * s, y + 115 * s,
                 2.5f * s, WARN);
         choice(x + 35 * s, y + 235 * s, "Cancel", offline ? "Remove" : "Sign out", removeConfirmed, ERROR,

@@ -16,7 +16,7 @@ public final class ElyByAccountStoreTest {
         String id = "elyby-" + uuid;
         check(store.get(id) != null && store.get(id).kind().equals("elyby"), "stores Ely.by account kind");
         check(store.defaultAccountId().equals(id), "first Ely.by account becomes default");
-        check(!store.hasOwnedMinecraft(), "Ely.by identity is not misrepresented as Microsoft ownership");
+        check(store.hasOwnedMinecraft(), "Ely.by identity enables offline/install eligibility in Ely.by-only build");
         AccountStore.ElyByCredential saved = store.elyByCredential(id);
         check(saved.accessToken().equals("access-token-1") && saved.clientToken().equals("client-token"),
                 "stores Ely.by tokens separately from Microsoft credentials");

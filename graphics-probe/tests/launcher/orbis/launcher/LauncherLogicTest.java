@@ -289,9 +289,9 @@ public final class LauncherLogicTest {
         String[] args = LaunchArguments.build(new String[0], store.selected(), session);
         check(args[args.length - 1].equals("--demo"), "Minecraft arguments follow the managed ones: " + List.of(args));
         AccountStore accounts = new AccountStore(root.resolve("offline-home"), root.resolve("runner"));
-        accounts.putMicrosoft("0123456789abcdef0123456789abcdef", "Owner", "client", "refresh");
+        accounts.putElyBy("0123456789abcdef0123456789abcdef", "Owner", "access", "client");
         AccountStore.Account offline = accounts.putOffline("LocalPlayer");
-        AccountStore.Session offlineSession = new MicrosoftAuthClient(accounts, root.resolve("offline-home")).refresh(offline.id());
+        AccountStore.Session offlineSession = accounts.offlineSession(offline.id());
         List<String> offlineArgs = List.of(LaunchArguments.build(new String[]{"--accessToken", "premium-secret",
                 "--xuid", "premium-xuid", "--clientId=premium-client", "--username", "Owner"}, store.selected(), offlineSession));
         check(!offlineArgs.contains("premium-secret") && !offlineArgs.contains("premium-xuid")
@@ -466,7 +466,7 @@ public final class LauncherLogicTest {
         check(accounts.defaultAccount() == null, "a fresh launcher has no default account");
         check(!accounts.hasOwnedMinecraft(), "a fresh launcher asks for an account before installing");
         try {
-            accounts.putMicrosoft("ffffffffffffffffffffffffffffffff", "TooLarge", "client", "x".repeat(20000));
+            accounts.putElyBy("ffffffffffffffffffffffffffffffff", "TooLarge", "access", "x".repeat(20000));
             check(false, "oversized credentials must be rejected");
         } catch (IOException rejected) {
             check(accounts.list().isEmpty() && accounts.defaultAccount() == null,
