@@ -212,9 +212,6 @@ class LauncherScreen {
                 glfwSwapBuffers(window);
             }
         } finally {
-            if (login != null) {
-                try { authClient().cancelLogin(login); } catch (IOException ignored) { /* Nothing was saved. */ }
-            }
             try {
                 if (systemKeyboard.active()) {
                     requestSystemKeyboardCancel();
@@ -337,10 +334,7 @@ class LauncherScreen {
                 shareLogAction(action);
                 break;
             }
-            if (login != null) {
-                break;
-                continue;
-            }
+
             if (cloneOptions) {
                 cloneOptionAction(action);
                 if (!cloneOptions) break;
@@ -376,7 +370,7 @@ class LauncherScreen {
                 act(event);
                 if (editor.active() || systemKeyboardOpen || removePending != null
                         || instanceRemovePending != null || accountRemovePending != null || cloneOptions
-                        || login != null || plan != null || pack != null || sharePreview != null) break;
+                        || plan != null || pack != null || sharePreview != null) break;
             }
         }
     }
@@ -2071,7 +2065,7 @@ class LauncherScreen {
         if (instanceRemovePending != null) return "Left/Right: choice   Cross/Enter: accept   Circle/Escape: cancel";
         if (accountRemovePending != null) return "Left/Right: choice   Cross/Enter: accept   Circle/Escape: cancel";
         if (plan != null || pack != null) return "Left/Right: choice   Cross/Enter: accept   Circle/Escape: cancel";
-        if (login != null) return "Circle/Escape: cancel sign-in";
+
         if (busy && cancellable) return "Circle/Escape or click here: cancel";
         if (cloneOptions) return "Up/Down: choice   Cross/Enter: toggle or continue   Circle/Escape: cancel";
         if (instanceOperation != null) return "Working   Circle/Escape or click here: cancel";

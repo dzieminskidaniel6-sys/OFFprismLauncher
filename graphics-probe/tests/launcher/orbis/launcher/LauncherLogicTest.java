@@ -472,8 +472,8 @@ public final class LauncherLogicTest {
             check(accounts.list().isEmpty() && accounts.defaultAccount() == null,
                     "rejected credentials leave no in-memory user or default");
         }
-        accounts.putMicrosoft("0123456789abcdef0123456789abcdef", "Tester", "00000000-0000-0000-0000-000000000000",
-                "refresh");
+        accounts.putElyBy("0123456789abcdef0123456789abcdef", "Tester", "access-token",
+                "client-token");
         check(accounts.hasOwnedMinecraft(), "a saved Ely.by account unlocks installs");
         check(accounts.defaultAccount().username().equals("Tester"), "the first own account becomes default");
         AccountStore reopened = new AccountStore(root.resolve("home"), root.resolve("runner"));
@@ -1054,8 +1054,8 @@ public final class LauncherLogicTest {
         System.setProperty("user.dir", root.resolve("game").toString());
         LauncherConfig config = LauncherConfig.load();
         // A saved Ely.by account unlocks install eligibility.
-        if (seed % 2 == 0) new AccountStore(config.home, config.runnerRoot).putMicrosoft(
-                "0123456789abcdef0123456789abcdef", "Tester", "00000000-0000-0000-0000-000000000000", "refresh");
+        if (seed % 2 == 0) new AccountStore(config.home, config.runnerRoot).putElyBy(
+                "0123456789abcdef0123456789abcdef", "Owner", "access", "client");
         FakePacks packs = new FakePacks(random);
         FakeModrinth modrinth = new FakeModrinth(random, packs);
         TestScreen screen = new TestScreen(config, new HeadlessRenderer(), modrinth,
