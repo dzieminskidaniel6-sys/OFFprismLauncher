@@ -39,7 +39,7 @@ class LauncherScreen {
     private enum Tab { DESCRIPTION, GALLERY, VERSIONS }
     private enum Zone { ACTIONS, TABS, CONTENT }
     private enum Focus { LIST, DETAIL }
-    private enum Field { SEARCH, INSTANCE_NAME, JVM_ARGS, GAME_ARGS, OFFLINE_NAME }
+    private enum Field { SEARCH, INSTANCE_NAME, JVM_ARGS, GAME_ARGS, OFFLINE_NAME, ELYBY_USERNAME, ELYBY_PASSWORD, ELYBY_TOTP }
     private enum NameMode { CREATE, CLONE, RENAME }
 
     private final LauncherConfig config;
@@ -108,6 +108,8 @@ class LauncherScreen {
 
     // Accounts page.
     private AccountStore accounts;
+    private String pendingElyByUsername = "", pendingElyByPassword = "";
+    private Input.Source editSource = Input.Source.KEYBOARD;
     private MicrosoftAuthClient.DeviceSession login;
     private boolean[][] loginQr;
     private boolean loginPolling;
@@ -388,8 +390,9 @@ class LauncherScreen {
 
     private void beginEdit(Field field, Input.Source source) {
         editingField = field;
+        editSource = source;
         InstanceStore.Instance current = config.selectedInstance();
-        String initial = field == Field.OFFLINE_NAME ? "" : field == Field.SEARCH ? query.toString()
+        String initial = (field == Field.OFFLINE_NAME || field == Field.ELYBY_USERNAME || field == Field.ELYBY_PASSWORD || field == Field.ELYBY_TOTP) ? "" : field == Field.SEARCH ? query.toString()
                 : field == Field.JVM_ARGS ? current.jvmArgs()
                 : field == Field.GAME_ARGS ? current.gameArgs()
                 : nameMode == NameMode.RENAME ? config.instances.get(nameTargetId).name()
@@ -403,6 +406,9 @@ class LauncherScreen {
                     : field == Field.JVM_ARGS ? beginSystemKeyboard("JVM arguments", InstanceArguments.MAX_LENGTH, true)
                     : field == Field.GAME_ARGS ? beginSystemKeyboard("Minecraft arguments", InstanceArguments.MAX_LENGTH, true)
                     : field == Field.OFFLINE_NAME ? beginSystemKeyboard("Offline player name", 16)
+                    : field == Field.ELYBY_USERNAME ? beginSystemKeyboard("Ely.by username or email", 254)
+                    : field == Field.ELYBY_PASSWORD ? beginSystemKeyboard("Ely.by password", 1024)
+                    : field == Field.ELYBY_TOTP ? beginSystemKeyboard("Ely.by two-factor code", 8)
                     : beginSystemKeyboard("Instance name", 80);
             if (!systemKeyboardOpen) setStatus("System keyboard unavailable. Use a physical keyboard to edit.", WARN);
         }
@@ -474,6 +480,31 @@ class LauncherScreen {
     private void finishEdit(boolean accepted) {
         if (!editor.active()) return;
         String value = accepted ? editor.accept() : editor.cancel();
+        if (editingField == Field.ELYBY_USERNAME) {
+            editingField = null;
+            if (accepted) {
+                pendingElyByUsername = value.strip();
+                beginEdit(Field.ELYBY_PASSWORD, editSource);
+            }
+            input.releaseBarrier();
+            return;
+        }
+        if (editingField == Field.ELYBY_PASSWORD) {
+            editingField = null;
+            if (accepted) {
+                pendingElyByPassword = value;
+                authenticateElyBy("");
+            } else clearPendingElyBy();
+            input.releaseBarrier();
+            return;
+        }
+        if (editingField == Field.ELYBY_TOTP) {
+            editingField = null;
+            if (accepted) authenticateElyBy(value.strip());
+            else clearPendingElyBy();
+            input.releaseBarrier();
+            return;
+        }
         if (editingField == Field.SEARCH) {
             query.setLength(0);
             query.append(value);
@@ -528,6 +559,45 @@ class LauncherScreen {
         }
         editingField = null;
         input.releaseBarrier();
+    }
+
+    private record ElyByLoginResult(AccountStore.Session session, boolean needsTotp, String error) { }
+
+    private void authenticateElyBy(String totp) {
+        String username = pendingElyByUsername, password = pendingElyByPassword;
+        background("Signing in to Ely.by...", () -> {
+            try {
+                AccountStore.Session session = new ElyByAuthClient(accounts()).authenticate(username, password, totp);
+                return new ElyByLoginResult(session, false, "");
+            } catch (ElyByAuthClient.TwoFactorRequiredException twoFactor) {
+                return new ElyByLoginResult(null, true, "");
+            } catch (Exception failure) {
+                return new ElyByLoginResult(null, false,
+                        failure.getMessage() == null ? "Ely.by sign-in failed." : failure.getMessage());
+            }
+        }, result -> {
+            if (result.needsTotp()) {
+                beginEdit(Field.ELYBY_TOTP, editSource);
+                setStatus("Enter the 6–8 digit code from your Ely.by authenticator.", WARN);
+            } else if (result.session() != null) {
+                try {
+                    accounts().selectDefault("elyby-" + result.session().uuid());
+                    selected = accountList().indexOf(accounts().get("elyby-" + result.session().uuid()));
+                    setStatus("Signed in to Ely.by as " + result.session().username() + ".", GOOD);
+                } catch (IOException failure) {
+                    setStatus("Signed in, but could not select the account: " + failure.getMessage(), ERROR);
+                }
+                clearPendingElyBy();
+            } else {
+                setStatus("Ely.by sign-in failed: " + result.error(), ERROR);
+                clearPendingElyBy();
+            }
+        });
+    }
+
+    private void clearPendingElyBy() {
+        pendingElyByUsername = "";
+        pendingElyByPassword = "";
     }
 
     /** Applies finished background work; returns whether some is still running. */
@@ -719,7 +789,7 @@ class LauncherScreen {
             case VERSIONS -> 1 + catalog.size();
             case SETTINGS -> SETTINGS_ROWS;
             case CREATE -> 2;
-            case ACCOUNTS -> accountList().size() + (offlineAvailable() ? 2 : 1);
+            case ACCOUNTS -> accountList().size() + (offlineAvailable() ? 3 : 2);
             case MODS -> 1 + mods.size();
             case BROWSE -> browseRows();
             case PROJECT -> 1;
@@ -748,7 +818,8 @@ class LauncherScreen {
                 List<AccountStore.Account> list = accountList();
                 if (selected < list.size()) makeDefault(list.get(selected));
                 else if (selected == list.size()) startMicrosoftLogin();
-                else if (offlineAvailable()) beginEdit(Field.OFFLINE_NAME, source);
+                else if (selected == list.size() + 1) beginEdit(Field.ELYBY_USERNAME, source);
+                else if (offlineAvailable() && selected == list.size() + 2) beginEdit(Field.OFFLINE_NAME, source);
             }
             case SETTINGS -> {
                 switch (selected) {
@@ -2300,14 +2371,20 @@ class LauncherScreen {
 
     private void drawNameDialog(float s) {
         boolean args = editingField == Field.JVM_ARGS || editingField == Field.GAME_ARGS;
+        boolean secret = editingField == Field.ELYBY_PASSWORD || editingField == Field.ELYBY_TOTP;
         float x = 350 * s, w = 1220 * s, fieldH = args ? 260 * s : 60 * s, h = 260 * s + fieldH, y = (r.height - h) / 2;
         dialog(x, y, w, h);
         r.text(editingField == Field.JVM_ARGS ? "JVM ARGUMENTS" : editingField == Field.GAME_ARGS ? "MINECRAFT ARGUMENTS"
+                : editingField == Field.ELYBY_USERNAME ? "ELY.BY USERNAME"
+                : editingField == Field.ELYBY_PASSWORD ? "ELY.BY PASSWORD"
+                : editingField == Field.ELYBY_TOTP ? "ELY.BY TWO-FACTOR CODE"
                 : editingField == Field.OFFLINE_NAME ? "ADD OFFLINE ACCOUNT"
                 : nameMode == NameMode.CREATE ? "CREATE INSTANCE" : nameMode == NameMode.CLONE
                 ? "CLONE INSTANCE" : "RENAME INSTANCE", x + 40 * s, y + 35 * s, 3.5f * s, TEXT);
         String value = editor.value();
-        String withCaret = value.substring(0, editor.caret()) + "|" + value.substring(editor.caret());
+        String shownValue = secret ? "•".repeat(value.length()) : value;
+        int caret = Math.min(editor.caret(), shownValue.length());
+        String withCaret = shownValue.substring(0, caret) + "|" + shownValue.substring(caret);
         float fx = x + 30 * s, fy = y + 100 * s, fw = w - 60 * s, inner = fw - 40 * s;
         r.roundRect(fx, fy, fw, fieldH, 12 * s, PANEL);
         r.roundFrame(fx, fy, fw, fieldH, 12 * s, ACCENT);
@@ -2384,10 +2461,17 @@ class LauncherScreen {
         List<Integer> colors = new ArrayList<>();
         for (AccountStore.Account account : accountList()) {
             boolean isDefault = account.id().equals(defaultId);
-            rows.add(account.username() + ("offline".equals(account.kind()) ? "   Offline account" : "   Microsoft account") + (isDefault ? "   (in use)" : ""));
+            String provider = switch (account.kind()) {
+                case "offline" -> "Offline account";
+                case "elyby" -> "Ely.by account";
+                default -> "Microsoft account";
+            };
+            rows.add(account.username() + "   " + provider + (isDefault ? "   (in use)" : ""));
             colors.add(TEXT);
         }
         rows.add("Add Microsoft account");
+        colors.add(ACCENT_HI);
+        rows.add("Add Ely.by account");
         colors.add(ACCENT_HI);
         if (offlineAvailable()) {
             rows.add("Add offline account");
