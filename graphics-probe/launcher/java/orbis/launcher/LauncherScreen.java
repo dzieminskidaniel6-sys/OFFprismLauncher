@@ -1118,7 +1118,7 @@ class LauncherScreen {
             if (dirty) config.save();
             // One account for every instance: the one selected on the Accounts page.
             AccountStore.Account account = accounts().resolveAccount("");
-            authClient().refresh(account.id());
+            AccountSessions.refresh(accounts(), config.home, account.id());
             InstanceStore.Instance current = config.instances.get(instance.id());
             VersionStore.Installed version = config.installed(current);
             if (version != null) {
