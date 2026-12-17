@@ -64,6 +64,8 @@ Keep at least one verified Ely.by account saved in the launcher. Signing out you
 
 Offline play supports installed games and single-player worlds. Downloads and first-time setup still need internet access. Multiplayer servers that require a specific authentication service may require the matching account type; Ely.by-authenticated sessions work on servers configured for Ely.by/authlib-injector. To switch profiles, select one in **Accounts**; to remove an offline profile, highlight it, press **Triangle**, and confirm.
 
+> **PS4 runtime note:** Ely.by game sessions inject `authlib-injector` as a Java agent (`-javaagent`). The existing README note below still applies: Java agents/mods requiring Java instrumentation are not supported by the bundled runtime unless the target Orbis JDK/runtime supports `-javaagent`. This must be verified on real PS4 hardware/runtime before claiming working Ely.by-authenticated Minecraft launch.
+
 ## Create your first Minecraft instance
 
 An **instance** is a separate game setup with its own name, mods, settings, and worlds. Use separate instances to try different versions or modpacks without mixing their files.

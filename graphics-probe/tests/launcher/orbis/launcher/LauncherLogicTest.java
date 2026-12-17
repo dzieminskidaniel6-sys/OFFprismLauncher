@@ -474,7 +474,7 @@ public final class LauncherLogicTest {
         }
         accounts.putMicrosoft("0123456789abcdef0123456789abcdef", "Tester", "00000000-0000-0000-0000-000000000000",
                 "refresh");
-        check(accounts.hasOwnedMinecraft(), "a saved Microsoft account unlocks installs");
+        check(accounts.hasOwnedMinecraft(), "a saved Ely.by account unlocks installs");
         check(accounts.defaultAccount().username().equals("Tester"), "the first own account becomes default");
         AccountStore reopened = new AccountStore(root.resolve("home"), root.resolve("runner"));
         check(reopened.list().size() == 1, "reopening retains only the user account");
@@ -1053,7 +1053,7 @@ public final class LauncherLogicTest {
         System.setProperty("orbis.launcher.gameMetadata", metadata.toString());
         System.setProperty("user.dir", root.resolve("game").toString());
         LauncherConfig config = LauncherConfig.load();
-        // A saved Microsoft account; without a client configuration its refresh fails safely.
+        // A saved Ely.by account unlocks install eligibility.
         if (seed % 2 == 0) new AccountStore(config.home, config.runnerRoot).putMicrosoft(
                 "0123456789abcdef0123456789abcdef", "Tester", "00000000-0000-0000-0000-000000000000", "refresh");
         FakePacks packs = new FakePacks(random);
