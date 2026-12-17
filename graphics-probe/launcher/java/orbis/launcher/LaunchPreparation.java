@@ -57,6 +57,8 @@ final class LaunchPreparation {
         byte[] originalOptions = LauncherFiles.read(optionsFile, MAX_FILE_BYTES);
         byte[] originalConf = LauncherFiles.read(confFile, MAX_FILE_BYTES);
         List<String> extra = new ArrayList<>(compatibilityMod(version));
+        AccountStore.Account launchAccount = new AccountStore(config.home, config.runnerRoot).resolveAccount(accountId);
+        if ("elyby".equals(launchAccount.kind())) extra.addAll(ElyByAuthClient.authlibInjectorOptions(config.home));
         extra.addAll(lwjglOptions(version));
         // The instance's own JVM arguments last, after checking none takes over what the runner manages.
         try { extra.addAll(InstanceArguments.jvm(instance.jvmArgs())); }
