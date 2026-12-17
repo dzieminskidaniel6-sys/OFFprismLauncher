@@ -63,6 +63,17 @@ final class ElyByAuthClient {
         return session;
     }
 
+    /** Best-effort remote revocation; local sign-out remains possible while offline. */
+    void invalidate(String accountId) throws IOException {
+        AccountStore.ElyByCredential credential = accounts.elyByCredential(accountId);
+        JsonObject request = new JsonObject();
+        request.addProperty("accessToken", credential.accessToken());
+        request.addProperty("clientToken", credential.clientToken());
+        Reply reply = post("invalidate", request);
+        if (reply.status != 204 && reply.status != 200)
+            throw protocolError("Could not revoke Ely.by session", reply);
+    }
+
     AccountStore.Session refresh(String accountId) throws IOException {
         AccountStore.ElyByCredential credential = accounts.elyByCredential(accountId);
         JsonObject request = new JsonObject();
