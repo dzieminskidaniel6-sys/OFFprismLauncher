@@ -1259,6 +1259,10 @@ class LauncherScreen {
         catch (IOException unavailable) { return false; }
     }
 
+    private boolean isMicrosoftAccount(String id) {
+        return accountList().stream().anyMatch(a -> a.id().equals(id) && "microsoft".equals(a.kind()));
+    }
+
     private boolean isOfflineAccount(String id) {
         return accountList().stream().anyMatch(a -> a.id().equals(id) && "offline".equals(a.kind()));
     }
@@ -2404,7 +2408,7 @@ class LauncherScreen {
         } else {
             // One line that scrolls to keep the caret in view, as a text field does.
             float scale = 3.5f * s;
-            String before = value.substring(0, editor.caret()) + "|", after = value.substring(editor.caret());
+            String before = shownValue.substring(0, caret) + "|", after = shownValue.substring(caret);
             String shown = r.width(before, scale) > inner ? r.fitEnd(before, inner, scale) : before;
             while (!after.isEmpty() && r.width(shown + after, scale) > inner) after = after.substring(0, after.length() - 1);
             r.textMiddle(shown + after, fx + 20 * s, fy, fieldH, scale, ACCENT_HI);
@@ -2579,7 +2583,8 @@ class LauncherScreen {
         r.text(r.fit((offline ? "Remove " : "Sign out ") + accountName(accountRemovePending) + "?", 1080 * s, 3.5f * s),
                 x + 35 * s, y + 35 * s, 3.5f * s, TEXT);
         r.text(offline ? "This offline profile is removed. Your worlds and instances are kept."
-                : "Signing out your last premium account also removes offline accounts.", x + 35 * s, y + 115 * s,
+                : isMicrosoftAccount(accountRemovePending) ? "Signing out your last Microsoft account also removes offline accounts."
+                : "This removes the saved Ely.by session. You can sign in again later.", x + 35 * s, y + 115 * s,
                 2.5f * s, WARN);
         choice(x + 35 * s, y + 235 * s, "Cancel", offline ? "Remove" : "Sign out", removeConfirmed, ERROR,
                 () -> removeConfirmed = false, () -> removeConfirmed = true);
