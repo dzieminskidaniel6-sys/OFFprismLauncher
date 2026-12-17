@@ -1335,18 +1335,26 @@ class LauncherScreen {
                 if (removeConfirmed) {
                     String name = accountName(id);
                     boolean offline = isOfflineAccount(id);
-                    try {
-                        if (!offline && !isMicrosoftAccount(id)) {
+                    if (!offline && !isMicrosoftAccount(id)) {
+                        background("Signing out of Ely.by...", () -> {
                             try { new ElyByAuthClient(accounts()).invalidate(id); }
                             catch (IOException unavailable) {
                                 System.err.println("launcher: Ely.by remote sign-out unavailable; clearing local credentials");
                             }
-                        }
-                        accounts().remove(id);
-                        setStatus(offline ? "Removed offline account " + name + "."
-                                : "Signed out " + name + "." + (offlineAvailable() ? "" : " Offline accounts are removed until you sign in again."), GOOD);
-                    } catch (IOException failure) { setStatus("Cannot remove account: " + failure.getMessage(), ERROR); }
-                    selected = Math.min(selected, items() - 1);
+                            accounts().remove(id);
+                            return name;
+                        }, removed -> {
+                            setStatus("Signed out " + removed + ".", GOOD);
+                            selected = Math.min(selected, items() - 1);
+                        });
+                    } else {
+                        try {
+                            accounts().remove(id);
+                            setStatus(offline ? "Removed offline account " + name + "."
+                                    : "Signed out " + name + "." + (offlineAvailable() ? "" : " Offline accounts are removed until you sign in again."), GOOD);
+                        } catch (IOException failure) { setStatus("Cannot remove account: " + failure.getMessage(), ERROR); }
+                        selected = Math.min(selected, items() - 1);
+                    }
                 }
                 input.releaseBarrier();
             }
