@@ -35,6 +35,9 @@ final class AccountStore {
     record Credential(String clientId, String refreshToken) {
         @Override public String toString() { return "Credential[redacted]"; }
     }
+    record ElyByCredential(String accessToken, String clientToken) {
+        @Override public String toString() { return "ElyByCredential[redacted]"; }
+    }
 
     private final Path root;
     private final Path metadata;
@@ -170,6 +173,88 @@ final class AccountStore {
         try { Files.deleteIfExists(pending); } catch (IOException ignored) { }
     }
 
+    synchronized void putElyBy(String uuid, String username, String accessToken, String clientToken)
+            throws IOException {
+        String profileId = compactUuid(uuid);
+        String cleanName = validUsername(username);
+        if (accessToken == null || accessToken.isBlank() || clientToken == null || clientToken.isBlank())
+            throw new IOException("Incomplete Ely.by credentials");
+        String id = "elyby-" + profileId;
+        Account account = new Account(id, "elyby", cleanName, profileId);
+        Account previous = get(id);
+        if (previous != null) accounts.remove(previous);
+        accounts.add(account);
+        String previousDefault = defaultId;
+        if (get(defaultId) == null) defaultId = id;
+        try {
+            writeElyByCredential(id, new ElyByCredential(accessToken, clientToken));
+            save();
+        } catch (IOException failure) {
+            accounts.remove(account);
+            if (previous != null) accounts.add(previous);
+            defaultId = previousDefault;
+            if (previous == null) {
+                try { clearElyByCredentialFile(id); } catch (IOException cleanup) { failure.addSuppressed(cleanup); }
+            }
+            throw failure;
+        }
+    }
+
+    synchronized ElyByCredential elyByCredential(String id) throws IOException {
+        requireElyBy(id);
+        Path path = elyByCredentialPath(id);
+        try {
+            JsonObject object = JsonParser.parseString(new String(LauncherFiles.read(path, MAX_CREDENTIAL),
+                    StandardCharsets.UTF_8)).getAsJsonObject();
+            if (object.get("schema").getAsInt() != SCHEMA || !id.equals(object.get("accountId").getAsString()))
+                throw new IOException("Invalid saved Ely.by credentials");
+            String access = object.get("accessToken").getAsString();
+            String client = object.get("clientToken").getAsString();
+            if (access.isBlank() || client.isBlank()) throw new IOException("Invalid saved Ely.by credentials");
+            return new ElyByCredential(access, client);
+        } catch (RuntimeException failure) { throw new IOException("Saved Ely.by credentials are invalid; sign in again"); }
+    }
+
+    synchronized void rotateElyByCredential(String id, String accessToken, String clientToken) throws IOException {
+        requireElyBy(id);
+        if (accessToken == null || accessToken.isBlank() || clientToken == null || clientToken.isBlank())
+            throw new IOException("Missing refreshed Ely.by credentials");
+        writeElyByCredential(id, new ElyByCredential(accessToken, clientToken));
+    }
+
+    synchronized void clearElyByCredential(String id) throws IOException {
+        requireElyBy(id);
+        clearElyByCredentialFile(id);
+    }
+
+    private void writeElyByCredential(String id, ElyByCredential credential) throws IOException {
+        JsonObject object = new JsonObject();
+        object.addProperty("schema", SCHEMA);
+        object.addProperty("accountId", id);
+        object.addProperty("accessToken", credential.accessToken());
+        object.addProperty("clientToken", credential.clientToken());
+        byte[] bytes = (object + "\n").getBytes(StandardCharsets.UTF_8);
+        if (bytes.length > MAX_CREDENTIAL) throw new IOException("Ely.by credential is too large");
+        LauncherFiles.write(elyByCredentialPath(id), bytes, true);
+    }
+
+    private void clearElyByCredentialFile(String id) throws IOException {
+        Path path = elyByCredentialPath(id);
+        LauncherFiles.rejectSymlinks(path);
+        Files.deleteIfExists(path);
+    }
+
+    private Path elyByCredentialPath(String id) throws IOException {
+        if (id == null || !id.matches("elyby-[0-9a-f]{32}")) throw new IOException("Invalid Ely.by account ID");
+        return credentials.resolve(id + ".json");
+    }
+
+    private Account requireElyBy(String id) throws IOException {
+        Account account = get(id);
+        if (account == null || !"elyby".equals(account.kind())) throw new IOException("Unknown Ely.by account");
+        return account;
+    }
+
     synchronized void updateProfile(String id, String username) throws IOException {
         Account old = requireMicrosoft(id);
         Account changed = new Account(id, "microsoft", validUsername(username), id);
@@ -212,6 +297,7 @@ final class AccountStore {
         List<Account> previousAccounts = new ArrayList<>(accounts);
         // Sign-out revokes local use first, even if metadata persistence subsequently fails.
         if ("microsoft".equals(old.kind())) clearCredential(id);
+        else if ("elyby".equals(old.kind())) clearElyByCredential(id);
         accounts.remove(old);
         if (!hasOwnedMinecraft()) accounts.removeIf(account -> "offline".equals(account.kind()));
         String previous = defaultId;
@@ -244,6 +330,8 @@ final class AccountStore {
                         accounts.add(new Account(id, kind, name, uuid));
                     else if ("microsoft".equals(kind) && id.equals(compactUuid(uuid)))
                         accounts.add(new Account(id, kind, name, id));
+                    else if ("elyby".equals(kind) && id.equals("elyby-" + compactUuid(uuid)))
+                        accounts.add(new Account(id, kind, name, compactUuid(uuid)));
                     else throw new IOException("Invalid saved account");
                 }
                 if (accounts.stream().map(Account::id).distinct().count() != accounts.size())
