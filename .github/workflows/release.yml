@@ -1,5 +1,8 @@
 name: Build Cyrene Launcher
 on:
+  push:
+    branches:
+      - feature/elyby-yggdrasil-auth
   workflow_dispatch:
     inputs:
       version:
@@ -32,10 +35,7 @@ jobs:
         with:
           path: orbis-launcher
           persist-credentials: false
-      - name: Require application registration
-        env:
-          ORBIS_MSA_CLIENT_ID: ${{ secrets.ORBIS_MSA_CLIENT_ID }}
-        run: test -n "$ORBIS_MSA_CLIENT_ID"
+      # ORBIS_MSA_CLIENT_ID is optional: Ely.by-only builds can run without Microsoft sign-in.
       - name: Test orchestration
         run: python3 -m unittest discover -s orbis-launcher/tools/tests -v
       - name: Require pinned runtime and library releases
@@ -75,6 +75,8 @@ jobs:
           done < library-releases.txt
       - name: Install libraries, build launcher and desktop support
         run: orbis-launcher/orbis assets --jobs 4 --from "$GITHUB_WORKSPACE/incoming/libraries"
+      - name: Test Ely.by account storage
+        run: python3 -m unittest discover -s orbis-launcher/graphics-probe/tests -p 'test_elyby_accounts.py' -v
       - name: Archive audited assets
         run: |
           python3 orbis-launcher/tools/build_artifacts.py pack --root "$GITHUB_WORKSPACE" \
@@ -125,7 +127,7 @@ jobs:
           # The default token cannot read another private repository; set this secret to a
           # token with read access to the CyreneLauncher repositories' releases while they are private.
           GH_TOKEN: ${{ secrets.CYRENE_RELEASES_TOKEN || github.token }}
-          JDK_RELEASE: ${{ inputs.jdk_release }}
+          JDK_RELEASE: ${{ inputs.jdk_release || 'download' }}
         shell: bash
         run: |
           repository=$(python3 -c "import json;u=json.load(open('orbis-launcher/repositories.lock.json'))['components']['orbis-openjdk']['url'];print(u.removeprefix('https://github.com/').removesuffix('.git'))")
@@ -149,7 +151,7 @@ jobs:
           orbis-launcher/orbis seal
       - name: Assemble and validate PKG
         env:
-          APP_VERSION: ${{ inputs.version }}
+          APP_VERSION: ${{ inputs.version || '01.06' }}
         run: orbis-launcher/orbis package --version "$APP_VERSION"
       - name: Export reusable components and checksum release files
         shell: bash
@@ -162,7 +164,7 @@ jobs:
       - name: Save release outputs
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: cyrene-release-${{ inputs.version }}
+          name: cyrene-release-${{ inputs.version || '01.06' }}
           path: orbis-launcher/dist/
           if-no-files-found: error
           retention-days: 14
