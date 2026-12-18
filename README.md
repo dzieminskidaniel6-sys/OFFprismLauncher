@@ -208,6 +208,8 @@ Open an [issue](https://github.com/CyreneLauncher/CyreneLauncher/issues) and inc
 Useful logs are:
 
 ```text
+/data/orbis-jdk/logs/offprism.log
+/data/orbis-jdk/logs/offprism.log.1
 /data/orbis-jdk/launcher/launcher.log
 /data/orbis-jdk/logs/orbis-runner.log
 /data/orbis-jdk/launcher/instances/<instance-id>/game/logs/latest.log
