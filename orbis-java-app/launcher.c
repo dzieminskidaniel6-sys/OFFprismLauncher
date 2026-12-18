@@ -591,6 +591,24 @@ static int desktop_option_conflict(const char *option) {
     return 0;
 }
 
+static int orbis_release_supports_java_agents(void) {
+    char release_path[768];
+    int length = snprintf(release_path, sizeof(release_path), "%s/release", runner_config.java_home);
+    if (length < 0 || length >= (int)sizeof(release_path)) return 0;
+    FILE *release = fopen(release_path, "r");
+    if (release == NULL) return 0;
+    char line[1024];
+    int supported = 0;
+    while (fgets(line, sizeof(line), release) != NULL) {
+        char *modules = strstr(line, "MODULES=");
+        if (modules == NULL) continue;
+        modules += 8;
+        if (strstr(modules, "java.instrument") != NULL) { supported = 1; break; }
+    }
+    fclose(release);
+    return supported;
+}
+
 static int load_runtime_vm_options(JavaVMOption *options, char storage[][RUNNER_VM_OPTION_CAPACITY],
                                   int capacity) {
     if (ORBIS_PROFILE_RUNTIME_JVM_OPTIONS[0] == '\0')
@@ -619,6 +637,13 @@ static int load_runtime_vm_options(JavaVMOption *options, char storage[][RUNNER_
         }
         int loader_option = runner_loader_option(line, storage[count], RUNNER_VM_OPTION_CAPACITY, runner_config.libraries);
         if (loader_option < 0) { fclose(file); return -1; }
+        if (!loader_option && strncmp(line, "-javaagent:", 11) == 0
+                && !orbis_release_supports_java_agents()) {
+            orbis_log_line("ERROR", "launcher", "Java agent rejected: runtime release lacks java.instrument");
+            debug_text("orbis-java: Java agent rejected: runtime release lacks java.instrument\n");
+            fclose(file);
+            return -2;
+        }
         if (!loader_option && (runner_option_reserved(line) || desktop_option_conflict(line))) {
             orbis_log_line("ERROR", "launcher", "reserved JVM option %s; configure paths in %s", line, RUNNER_CONFIG_PATH);
             debug_text("orbis-java: reserved JVM option; configure paths in runner.conf\n");
@@ -1410,6 +1435,20 @@ int main(int argc, char **argv) {
         options + ORBIS_PROFILE_VM_OPTION_COUNT + configured_option_count, runtime_option_storage,
         runtime_option_capacity);
     runner_debug("RETURN read JVM options file result=%d", runtime_option_count);
+    if (runtime_option_count == -2) {
+        orbis_log_line("ERROR", "launcher", "Ely.by launch rejected: runtime does not declare java.instrument");
+        debug_text("orbis-java: Ely.by launch rejected: java.instrument is unavailable\n");
+        write_startup_error("unsupported-java-agent", -1);
+#if ORBIS_PROFILE_SCREEN_CONSOLE
+        orbis_screen_console_write(
+            "Java agent is unsupported by this runtime. Ely.by launch stopped. Use an offline profile.",
+            strlen("Java agent is unsupported by this runtime. Ely.by launch stopped. Use an offline profile."));
+        orbis_screen_console_write("\n", 1);
+        orbis_screen_console_flush();
+#endif
+        orbis_log_close();
+        return 3;
+    }
     if (runtime_option_count < 0) {
         orbis_log_line("ERROR", "launcher", "invalid JVM options file");
         debug_text("orbis-java: JVM options file invalid or too large\n");
@@ -1520,6 +1559,12 @@ int main(int argc, char **argv) {
         write_startup_error("jni-create-vm", (int)result);
         orbis_log_line("ERROR", "launcher",
                        "JNI startup failed; check jvm-options.txt for unsupported agent options");
+#if ORBIS_PROFILE_SCREEN_CONSOLE
+        orbis_screen_console_write("Minecraft JVM failed to start. Unsupported Java agent or JVM option. Returning to launcher.",
+                                   strlen("Minecraft JVM failed to start. Unsupported Java agent or JVM option. Returning to launcher."));
+        orbis_screen_console_write("\n", 1);
+        orbis_screen_console_flush();
+#endif
         park_after_error();
         orbis_log_close();
         return 3;

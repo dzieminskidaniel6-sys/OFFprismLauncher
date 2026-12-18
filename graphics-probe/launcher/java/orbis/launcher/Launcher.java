@@ -143,6 +143,10 @@ public final class Launcher {
             String text = new String(LauncherFiles.read(file, 4096), StandardCharsets.UTF_8).trim();
             Files.deleteIfExists(file);
             if (text.isEmpty() || !text.matches("(?s)[A-Za-z0-9= ._\\-:\\r\\n]+")) return null;
+            if (text.contains("stage=unsupported-java-agent"))
+                return "Ely.by launch stopped: this PS4 Java runtime does not support Java agents/java.instrument. Use an offline profile until a compatible runtime is installed.";
+            if (text.contains("stage=jni-create-vm"))
+                return "Minecraft JVM failed to start. This runtime rejected the launch JVM options (including a possible Java agent). Check /data/orbis-jdk/logs/offprism.log and use an offline profile.";
             return "Native startup failed (" + text.replace('\r', ' ').replace('\n', ' ') + ")";
         } catch (java.io.IOException | RuntimeException unreadable) {
             return null;

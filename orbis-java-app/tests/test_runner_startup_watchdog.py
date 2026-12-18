@@ -20,6 +20,9 @@ for token in (
     "park-on-error",
     "startup-error.txt",
     "park_indefinitely",
+    "orbis_release_supports_java_agents",
+    "unsupported-java-agent",
+    "java.instrument",
 ):
     assert token in launcher, token
 

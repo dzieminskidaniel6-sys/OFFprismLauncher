@@ -19,6 +19,8 @@ assert "readStartupError(config.runnerRoot.resolve(\"startup-error.txt\"))" in l
 assert "catch (Throwable failed)" in launcher, "all launch errors must reach the UI"
 assert "Cannot start at \" + LaunchStage.last()" in launcher
 assert "Files.deleteIfExists(file)" in launcher, "startup notes are one-shot"
+assert "stage=unsupported-java-agent" in launcher, "agent startup failure has an actionable UI message"
+assert "stage=jni-create-vm" in launcher, "JNI startup failure has an actionable UI message"
 assert "A-Za-z0-9=" in launcher and "text.matches(" in launcher, "startup notes are allowlisted before display"
 assert "Instant.now()" in stage and "credential-free" in stage
 
