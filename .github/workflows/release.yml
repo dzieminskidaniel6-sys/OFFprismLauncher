@@ -1,5 +1,16 @@
 name: Build Cyrene Launcher
 on:
+  push:
+    branches:
+      - main
+      - fix/early-launcher-diagnostics
+    paths:
+      - 'orbis-java-app/**'
+      - 'graphics-probe/**'
+      - 'tools/**'
+      - 'repositories.lock.json'
+      - '.github/workflows/release.yml'
+      - '.github/actions/build-host/**'
   workflow_dispatch:
     inputs:
       version:
