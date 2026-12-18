@@ -80,18 +80,28 @@ P0 — launch failures are observable and bounded; unsupported Ely.by Java-agent
 6. `VersionStore.ensure()` reads whole files into memory for hash checks (risk on 4 GB target).
 7. New preflight depends on the runtime `release` file; if a future runtime includes the module but omits it from `MODULES=`, the check is conservative and rejects.
 
-## Remaining tasks
+## Release (published)
 
-- [ ] Review final diff one more time, then commit all changes on the current branch.
-- [ ] Push to `origin/feature/elyby-yggdrasil-auth` (normal push, no force) to run `Build Cyrene Launcher`.
-- [ ] Confirm `checks`, `assets`, `package` pass in the new Actions run; download/verify the PKG and `SHA256SUMS`.
-- [ ] Correct the false hardware-verification title/body on existing release `elyby-v01.06-c399b43`.
-- [ ] Publish a new release with the rebuilt PKG and honest notes: CI-built, `pkg_validate` passed, not installed/tested on PS4, Ely.by online launch blocked by missing `java.instrument`.
-- [ ] Record the final release URL, tag and PKG checksum here.
+- New release: `elyby-v01.06-d4e7935` — https://github.com/dzieminskidaniel6-sys/OFFprismLauncher/releases/tag/elyby-v01.06-d4e7935
+- Published `2026-12-18T13:00:37Z` as a **prerelease** (published, not a draft), targeting code commit `d4e7935`.
+- PKG asset: `Cyrene-Launcher-01.06.pkg`, 241,696,768 bytes, `sha256:13bf8922c138e85f775edb4c21dd8956f352951193b7fb0e963cc6cce19acb2e`.
+- CI run: https://github.com/dzieminskidaniel6-sys/OFFprismLauncher/actions/runs/50296849129 — `checks`, `assets`, `package` passed; `pkg_validate --verbose` reported `[OK]` for every digest/signature check and no `[FAIL]` entries.
+- Downloaded artifact passed `sha256sum -c SHA256SUMS` locally.
+- Old misleading release `elyby-v01.06-c399b43` was corrected to "CI build, not console-tested; superseded" and marked prerelease.
 
-## Next exact actions
+## Completed release tasks
 
-1. `git add -A && git commit -m "Fail fast on unsupported Ely.by agent and native startup errors"`.
-2. `git push origin feature/elyby-yggdrasil-auth`.
-3. `gh run watch <new run id> --exit-status`, then verify the `cyrene-release-01.06` artifact checksums.
-4. `gh release edit elyby-v01.06-c399b43 --title "Ely.by-only PS4 PKG (CI build, not console-tested)" ...` and create the corrected release.
+- [x] Review final diff, commit `d4e7935`, and push normally to `origin/feature/elyby-yggdrasil-auth`.
+- [x] Confirm `checks`, `assets`, `package` pass in Actions run 50296849129.
+- [x] Download/verify the `cyrene-release-01.06` artifact and `SHA256SUMS`.
+- [x] Correct the false hardware-verification title/body on `elyby-v01.06-c399b43`.
+- [x] Publish `elyby-v01.06-d4e7935` with honest notes: CI-built, `pkg_validate` passed, not installed/tested on PS4, Ely.by online launch blocked by missing `java.instrument`.
+- [x] Record the final release URL, tag and PKG checksum.
+
+## Next exact actions (require PS4 hardware)
+
+1. Install the PKG on the target CUH-12xx / FW 14.04 console and record whether installation succeeds.
+2. Open the launcher offline; capture `launcher.log`, `orbis-runner.log`, `runner-debug.log` and any `startup-error.txt`.
+3. Confirm USB keyboard/mouse behavior in the launcher, then test an offline single-player instance.
+4. To enable Ely.by online play, build an Orbis runtime that includes `java.instrument`, publish it, update the runtime pin, and repeat authlib-injector testing on console.
+5. Only after console evidence exists, promote a release out of prerelease and remove the "not console-tested" warning.
