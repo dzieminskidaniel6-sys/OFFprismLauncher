@@ -17,6 +17,10 @@ public final class Launcher {
     private Launcher() {}
 
     public static void main(String[] args) throws Throwable {
+        // Start logging before config/continuation recovery: failures in either stage used to
+        // escape before launcher.log existed, leaving early startup crashes without a trace.
+        Path logHome = Path.of(System.getProperty("orbis.launcher.home", "/data/orbis-jdk/launcher"));
+        keepLog(logHome.resolve("launcher.log"));
         LauncherConfig config;
         try {
             InstallContinuation.recover(Path.of(System.getProperty("orbis.launcher.home","/data/orbis-jdk/launcher")),
@@ -31,7 +35,7 @@ public final class Launcher {
             } catch (java.io.IOException recovery) { failure.addSuppressed(recovery); }
             throw failure;
         }
-        keepLog(config.home.resolve("launcher.log"));
+        // Logging is already active before configuration is loaded.
         String notice = null;
         boolean gameStarted = false;
         try {
