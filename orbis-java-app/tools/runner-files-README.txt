@@ -120,8 +120,16 @@ as installing the updated runner PKG. The log traces runner-controlled boundarie
 not every JVM instruction or third-party application action. The last ENTER event
 without a corresponding RETURN identifies a suspected stalled boundary.
 
+A fatal native startup error writes `/data/orbis-jdk/runner/startup-error.txt` with a fixed
+stage name, numeric result and timestamp. The runner keeps the last rendered frame for about
+12 seconds, then exits so the launcher can be reopened and show the note. The launcher consumes
+and deletes the note on that next start. The file contains no arguments, tokens or paths; check `runner-debug.log`
+and `orbis-runner.log` for detail.
+
 Optional diagnostic marker files in `/data/orbis-jdk/runner/`:
 
+- `park-on-error`: restores the old indefinite park on a fatal startup error, for diagnosing a
+  stalled frame on device. Remove it for ordinary launches.
 - `startup-dump-after-seconds.txt`: integer 10–3600 requests one SIGQUIT when
   JVM creation remains pending and its handler is installed. VM output goes to
   `/data/orbis-jdk/logs/orbis-startup-vm.log`; a file alone does not prove a dump.

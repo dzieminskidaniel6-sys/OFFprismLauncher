@@ -17,6 +17,9 @@ for token in (
     "orbis-startup-vm.log",
     "-XX:+LogVMOutput",
     "-XX:-DisplayVMOutput",
+    "park-on-error",
+    "startup-error.txt",
+    "park_indefinitely",
 ):
     assert token in launcher, token
 

@@ -1,6 +1,6 @@
 # Ely.by authentication integration
 
-Status: first implementation committed on `feature/elyby-yggdrasil-auth`; build and console validation are still pending. This is not yet a stable release.
+Status: first implementation committed on `feature/elyby-yggdrasil-auth`; build and console validation are still pending. The shipped Orbis runtimes (17, 21 and 25) do not declare `java.instrument`, so Ely.by Play is rejected before restart with an actionable message. This is not yet a stable release.
 
 ## Goal
 
@@ -29,13 +29,13 @@ Implemented in the current branch:
 2. `ElyByAuthClient` implements username/password authentication, a conditional TOTP retry, refresh, response bounds/timeouts, HTTPS endpoint checks, and redacted error handling.
 3. The Accounts page adds Ely.by account creation and masks password/TOTP text in the launcher's own entry dialog.
 4. `AccountSessions` dispatches refresh to the correct provider. Ely.by does not satisfy the Microsoft ownership check and is not treated as offline.
-5. `LaunchPreparation` downloads authlib-injector metadata and the JAR, verifies SHA-256, and injects `ely.by` only for an Ely.by launch.
+5. `LaunchPreparation` checks the selected runtime's `release` file for `java.instrument` before preparing an Ely.by launch; without it, Play fails immediately with a clear message. When supported, it downloads authlib-injector metadata and the JAR, verifies SHA-256, and injects `ely.by` only for an Ely.by launch.
 6. Host account-store tests cover persistence, token rotation, removal, and provider separation.
 
 Still required before calling this stable:
 - Execute the complete Java build and test suite with the pinned PS4 toolchain.
 - Verify the Ely.by two-factor error response against the live API, including a real account with 2FA enabled.
-- Confirm the Orbis runtime supports the Java instrumentation agent and test authlib-injector against the Minecraft versions this launcher offers.
+- Build and publish an Orbis runtime that actually includes `java.instrument`, then confirm the Java instrumentation agent and test authlib-injector against the Minecraft versions this launcher offers. Until then, Ely.by online launch is blocked by the runtime.
 - Verify Ely.by-compatible multiplayer and profile/skin lookup on a real PS4.
 - Produce and validate the final PKG, then test installation and launch on the console.
 

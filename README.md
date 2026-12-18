@@ -64,7 +64,7 @@ Keep at least one verified Ely.by account saved in the launcher. Signing out you
 
 Offline play supports installed games and single-player worlds. Downloads and first-time setup still need internet access. Multiplayer servers that require a specific authentication service may require the matching account type; Ely.by-authenticated sessions work on servers configured for Ely.by/authlib-injector. To switch profiles, select one in **Accounts**; to remove an offline profile, highlight it, press **Triangle**, and confirm.
 
-> **PS4 runtime note:** Ely.by game sessions inject `authlib-injector` as a Java agent (`-javaagent`). The existing README note below still applies: Java agents/mods requiring Java instrumentation are not supported by the bundled runtime unless the target Orbis JDK/runtime supports `-javaagent`. This must be verified on real PS4 hardware/runtime before claiming working Ely.by-authenticated Minecraft launch.
+> **PS4 runtime note:** Ely.by game sessions inject `authlib-injector` as a Java agent (`-javaagent`). All shipped Orbis runtimes (17, 21 and 25) omit `java.instrument` from their `release` files, so this launcher now refuses an Ely.by Play before restarting: it shows "Ely.by sessions need Java agents… Use an offline profile…" instead of leaving a frozen loading screen. Native startup failures are likewise reported on the next launch via `runner/startup-error.txt` and then exit after a short delay. Remove `/data/orbis-jdk/runner/park-on-error` only when deliberately diagnosing a stalled frame on device. Ely.by-authenticated Minecraft launch remains unverified until a runtime with Java-agent support is built and tested on PS4.
 
 ## Create your first Minecraft instance
 

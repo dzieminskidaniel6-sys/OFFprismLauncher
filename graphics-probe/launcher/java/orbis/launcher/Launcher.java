@@ -32,9 +32,9 @@ public final class Launcher {
             throw failure;
         }
         keepLog(config.home.resolve("launcher.log"));
-        String notice = null;
-        boolean gameStarted = false;
+        String notice = readStartupError(config.runnerRoot.resolve("startup-error.txt"));
         try {
+            LaunchStage.enter("process-start");
             String intent = null;
             java.util.List<String> base = new java.util.ArrayList<>();
             for (String arg : args) {
@@ -56,35 +56,40 @@ public final class Launcher {
                 notice = installation.request().instanceName().isEmpty() ? installed.title() + " installed."
                         : "Installed " + config.selectedInstance().name() + ". Ready to play.";
             }
+            LaunchStage.enter("launch-transaction");
             LaunchRequest request = new LaunchPreparation(config).consume(installation != null ? null : intent);
             if (request != null) {
+                notice = null;
                 InstanceStore.Instance instance = config.instances.get(request.instanceId());
                 AccountStore accounts = new AccountStore(config.home, config.runnerRoot);
                 AccountStore.Account account = accounts.get(request.accountId());
                 if (account == null) throw new java.io.IOException("The requested account no longer exists");
+                LaunchStage.enter("account-refresh");
                 AccountStore.Session session = AccountSessions.refresh(accounts, config.home, account.id());
+                LaunchStage.enter("version-validation");
                 VersionStore.Installed version = config.installed(instance);
                 if (version == null && config.launcherOnly)
                     throw new java.io.IOException("Install and select a Minecraft version before playing");
                 if (version == null && !instance.runtimeProfile().equals(config.metadata.toAbsolutePath().normalize()))
                     throw new java.io.IOException("The instance's Minecraft version is no longer installed");
+                LaunchStage.enter("jvm-argument-generation");
                 String[] gameArgs = LaunchArguments.build(base.toArray(String[]::new), instance, session, version,
                         config.versions.assets());
                 config.recordPlay(instance);
                 System.out.println("launcher: starting instance " + instance.id() + " ("
                         + config.describe(instance) + ")");
-                gameStarted = true;
+                LaunchStage.enter("game-start");
                 startGame(version != null ? version.mainClass() : config.gameMainClass, gameArgs);
                 return;
             }
-        } catch (java.io.IOException | RuntimeException failed) {
+        } catch (Throwable failed) {
             try { new LaunchPreparation(config).rollback(); }
             catch (java.io.IOException recovery) { System.err.println("launcher: runner settings need recovery"); }
             // Authentication errors are sanitized by its backend. Never print arguments or tokens.
-            notice = "Cannot start: " + failed.getMessage();
-            System.err.println("launcher: launch preparation failed");
-            // Past authentication: the game's own failure, whose causes name what went wrong.
-            if (gameStarted) failed.printStackTrace();
+            notice = "Cannot start at " + LaunchStage.last() + ": " + failed.getMessage();
+            System.err.println("launcher: launch failed at stage " + LaunchStage.last());
+            // The full cause goes only to launcher.log, which is the diagnostic artifact players share.
+            failed.printStackTrace();
         }
         LauncherScreen screen = new LauncherScreen(config);
         if (notice != null) screen.showLaunchError(notice);
@@ -106,6 +111,24 @@ public final class Launcher {
             System.out.println("launcher: started " + java.time.Instant.now());
         } catch (java.io.IOException unavailable) {
             System.err.println("launcher: no launcher.log: " + unavailable);
+        }
+    }
+
+    /**
+     * Reads the native runner's fatal-startup note once. The file contains only fixed stage names,
+     * numeric results and a timestamp; reject anything else before showing it in the UI.
+     */
+    private static String readStartupError(Path file) {
+        try {
+            java.nio.file.LinkOption noLinks = java.nio.file.LinkOption.NOFOLLOW_LINKS;
+            LauncherFiles.rejectSymlinks(file);
+            if (!Files.isRegularFile(file, noLinks)) return null;
+            String text = new String(LauncherFiles.read(file, 4096), StandardCharsets.UTF_8).trim();
+            Files.deleteIfExists(file);
+            if (text.isEmpty() || !text.matches("(?s)[A-Za-z0-9= ._\\-:\\r\\n]+")) return null;
+            return "Native startup failed (" + text.replace('\r', ' ').replace('\n', ' ') + ")";
+        } catch (java.io.IOException | RuntimeException unreadable) {
+            return null;
         }
     }
 

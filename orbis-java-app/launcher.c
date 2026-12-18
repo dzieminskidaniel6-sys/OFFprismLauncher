@@ -58,6 +58,11 @@ static int startup_vm_pending;
 static int startup_dump_after_seconds;
 static void (*startup_previous_sigquit_handler)(int);
 static const char *RUNNER_DEBUG_LOG = RUNNER_ROOT "/runner-debug.log";
+/* Fatal startup errors are shown for a short time, then the app exits so the launcher can be reopened.
+ * A control file restores the old indefinite park for diagnose-on-device sessions. */
+static const char *STARTUP_ERROR_REPORT = RUNNER_ROOT "/startup-error.txt";
+static const char *PARK_ON_ERROR_CONTROL = RUNNER_ROOT "/park-on-error";
+static const int STARTUP_ERROR_DISPLAY_SECONDS = 12;
 static int runner_debug_ready;
 static unsigned long runner_debug_sequence;
 static pthread_mutex_t runner_debug_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -704,16 +709,42 @@ static int register_screen_console_input(JNIEnv *env) {
  * PS menu) until it calls this, so a parked GPU-mode runner keeps calling it. */
 extern "C" int32_t sceGnmSubmitDone(void);
 
-static void park_after_error(void) {
-    runner_debug("ENTER park_after_error (waiting indefinitely)");
-    for (;;) {
-        if (runner_display_gpu()) {
-            sceGnmSubmitDone();
-            sceKernelUsleep(100000);
-        } else {
-            sceKernelUsleep(1000000);
-        }
+/* Leave a machine-readable, credential-free note for the next launcher start. Never copy JVM option
+ * strings here: an agent option can contain paths and the note is displayed in the launcher UI. */
+static void write_startup_error(const char *stage, int result) {
+    int fd = open(STARTUP_ERROR_REPORT, O_WRONLY | O_CREAT | O_TRUNC, 0666);
+    if (fd < 0) return;
+    char line[384];
+    int length = snprintf(line, sizeof(line), "stage=%s result=%d time=%lld\n",
+                          stage, result, (long long)time(NULL));
+    if (length > 0) {
+        ssize_t ignored = write(fd, line, (size_t)length < sizeof(line) ? (size_t)length : sizeof(line) - 1);
+        (void)ignored;
     }
+    close(fd);
+}
+
+/* Diagnostic mode: keep the failed frame on screen until the user closes the process from the PS menu. */
+static void park_indefinitely(void) {
+    runner_debug("ENTER park_indefinitely (diagnostic control requested)");
+    for (;;) {
+        if (runner_display_gpu()) sceGnmSubmitDone();
+        sceKernelUsleep(1000000);
+    }
+}
+
+static void park_after_error(void) {
+    int indefinite = access(PARK_ON_ERROR_CONTROL, F_OK) == 0;
+    time_t deadline = time(NULL) + STARTUP_ERROR_DISPLAY_SECONDS;
+    runner_debug("ENTER park_after_error indefinite=%d seconds=%d", indefinite,
+                 STARTUP_ERROR_DISPLAY_SECONDS);
+    if (indefinite) park_indefinitely();
+    for (;;) {
+        if (runner_display_gpu()) sceGnmSubmitDone();
+        if (time(NULL) >= deadline) break;
+        sceKernelUsleep(100000);
+    }
+    runner_debug("LEAVE park_after_error; exiting so the launcher can report the failure");
 }
 
 static int is_control_argument(const char *arg) {
@@ -1214,7 +1245,7 @@ int main(int argc, char **argv) {
     if (probe_mode == PROBE_MODE_ALLOCATOR) {
         int probe_result = run_allocator_probe();
         orbis_log_close();
-        if (park) park_after_error();
+        if (park) park_indefinitely();
         return probe_result;
     }
     if (probe_mode == PROBE_MODE_FATAL_ALLOCATION)
@@ -1230,7 +1261,10 @@ int main(int argc, char **argv) {
                    jvm_handle, start_result);
     if (jvm_handle < 0) {
         debug_text("orbis-java: native loader rejected JVM module; VM not started\n");
+        write_startup_error("jvm-module-load", (int)jvm_handle);
         park_after_error();
+        orbis_log_close();
+        return 3;
     }
 
     if (runner_config.debug) {
@@ -1256,7 +1290,10 @@ int main(int argc, char **argv) {
         orbis_log_line("ERROR", "launcher", "Cannot configure JVM runtime: %s",
                        runner_config.java_home);
         debug_text("orbis-java: JVM runtime configuration failed\n");
+        write_startup_error("jvm-runtime-configuration", -1);
         park_after_error();
+        orbis_log_close();
+        return 3;
     }
 
     runner_debug("RETURN JVM runtime configuration success");
@@ -1268,14 +1305,20 @@ int main(int argc, char **argv) {
               (uint32_t)initializer_symbol_result);
     if (initializer_symbol_result < 0 || initializer_entry == NULL) {
         debug_text("orbis-java: JVM initializer lookup failed\n");
+        write_startup_error("jvm-initializer-lookup", (int)initializer_symbol_result);
         park_after_error();
+        orbis_log_close();
+        return 3;
     }
     int initializer_count =
         reinterpret_cast<run_initializers_fn>(initializer_entry)();
     debug_hex("orbis-java: initializer count: ", (uint32_t)initializer_count);
     if (initializer_count < 0) {
         debug_text("orbis-java: JVM initializer recursion detected\n");
+        write_startup_error("jvm-initializers", initializer_count);
         park_after_error();
+        orbis_log_close();
+        return 3;
     }
 
     debug_text("orbis-java: before native symbol lookup\n");
@@ -1287,7 +1330,10 @@ int main(int argc, char **argv) {
     debug_text("orbis-java: after native symbol lookup\n");
     if (create_vm == NULL) {
         debug_text("orbis-java: JNI_CreateJavaVM lookup failed\n");
+        write_startup_error("jni-create-vm-symbol", (int)symbol_result);
         park_after_error();
+        orbis_log_close();
+        return 3;
     }
 
     constexpr int runtime_option_capacity = RUNNER_VM_OPTION_COUNT;
@@ -1367,7 +1413,10 @@ int main(int argc, char **argv) {
     if (runtime_option_count < 0) {
         orbis_log_line("ERROR", "launcher", "invalid JVM options file");
         debug_text("orbis-java: JVM options file invalid or too large\n");
+        write_startup_error("jvm-options-file", runtime_option_count);
         park_after_error();
+        orbis_log_close();
+        return 3;
     }
 
     startup_dump_after_seconds = startup_dump_delay();
@@ -1468,7 +1517,12 @@ int main(int argc, char **argv) {
     if (result != JNI_OK) {
         debug_hex("orbis-java: JNI_CreateJavaVM result: ", (uint32_t)result);
         debug_text("orbis-java: JNI_CreateJavaVM failed\n");
+        write_startup_error("jni-create-vm", (int)result);
+        orbis_log_line("ERROR", "launcher",
+                       "JNI startup failed; check jvm-options.txt for unsupported agent options");
         park_after_error();
+        orbis_log_close();
+        return 3;
     }
 
 #if ORBIS_PROFILE_SCREEN_CONSOLE
@@ -1489,15 +1543,21 @@ int main(int argc, char **argv) {
     if (register_screen_console(env) < 0) {
         debug_text("orbis-java: screen console Java bridge registration failed\n");
         orbis_log_line("ERROR", "launcher", "screen console bridge registration failed");
+        write_startup_error("screen-console-bridge", -1);
         vm->DestroyJavaVM();
         park_after_error();
+        orbis_log_close();
+        return 3;
     }
     runner_debug("RETURN register screen output success; ENTER register screen input JNI bridge");
     if (register_screen_console_input(env) < 0) {
         debug_text("orbis-java: screen console input bridge registration failed\n");
         orbis_log_line("ERROR", "launcher", "screen console input bridge registration failed");
+        write_startup_error("screen-input-bridge", -1);
         vm->DestroyJavaVM();
         park_after_error();
+        orbis_log_close();
+        return 3;
     }
     runner_debug("RETURN register screen input success");
 #endif
@@ -1601,6 +1661,6 @@ int main(int argc, char **argv) {
     orbis_log_line("INFO", "launcher", "Java main completed failed=%d", failed);
     orbis_log_close();
     if (park)
-        park_after_error();
+        park_indefinitely();
     return failed ? 1 : 0;
 }
