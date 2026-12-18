@@ -2,7 +2,7 @@ package orbis.launcher;
 
 import orbis.launcher.qr.QrCode;
 
-/** Encodes Microsoft's verification page only; the visible user code is entered on that page. */
+/** Encodes a verification URL as a QR code for on-screen display. */
 final class LoginQr {
     private LoginQr() { }
 

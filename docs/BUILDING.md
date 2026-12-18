@@ -3,7 +3,7 @@
 This guide is for developers and release maintainers. For installation and everyday use,
 see the [player guide](../README.md). Run the commands below from the repository root.
 
-Minecraft Java launcher and runtime integration for PS4/Orbis. Includes Microsoft sign-in, version/modpack management, controller input, desktop support and PKG assembly. Players use their own account that owns Minecraft: Java Edition; no account is pre-created.
+Minecraft Java launcher and runtime integration for PS4/Orbis. Includes Ely.by sign-in, version/modpack management, controller input, desktop support and PKG assembly. Players use their own Ely.by account; no account is pre-created.
 
 The graphics port uses native radeonsi for OpenGL and RADV for Vulkan. Zink is excluded by the native driver audit. JDK 17, 21 and 25 are reconstructed from pinned upstream source plus the Orbis patches in [orbis-openjdk](https://github.com/CyreneLauncher/orbis-openjdk).
 
@@ -20,7 +20,7 @@ export BOOT_JDK17=/path/to/host-jdk17
 export BOOT_JDK21=/path/to/host-jdk21
 export BOOT_JDK25=/path/to/host-jdk25
 export PKGTOOL=/path/to/PkgTool.Core.dll
-# Configure ORBIS_MSA_CLIENT_ID or the untracked secrets.env for release sign-in.
+# No Microsoft sign-in is included in this Ely.by-only build.
 ./orbis doctor
 ./orbis build
 ```
@@ -62,13 +62,13 @@ gh release download v01.06 -R CyreneLauncher/CyreneLauncher \
 
 ## GitHub Actions
 
-Both workflows run on **GitHub-hosted Ubuntu 24.04**. No self-hosted runner, local SDK paths or local build cache is required. The only required repository secret is `ORBIS_MSA_CLIENT_ID`, the launcher application's registration ID; player accounts are never supplied to CI.
+Both workflows run on **GitHub-hosted Ubuntu 24.04**. No self-hosted runner, local SDK paths or local build cache is required. No Microsoft client ID is required for this Ely.by-only build. While the pinned CyreneLauncher component repositories are private, `CYRENE_RELEASES_TOKEN` is required with read access to their source and releases. Player passwords and account tokens are never supplied to CI.
 
 `Build Cyrene Launcher` provisions LLVM 18, pinned Temurin host JDKs, .NET 8, OpenOrbis v0.5.4 and payload SDK v0.9. SDK archive SHA-256 values and the accepted OpenOrbis ABI files are checked before compilation. The PKG CLI is built from pinned OpenOrbis/LibOrbisPkg source. These upstream SDKs match the installed build inputs; no custom SDK fork is needed.
 
 The JDKs are no longer compiled here. `orbis-openjdk` publishes them as its rolling `download` release (`jre17-orbis-x86_64.tar.xz` and so on, the scheme AngelAuraMC uses), and every launcher build packages whatever that release currently holds; the workflow's `jdk_release` input selects another tag. The runtimes are not pinned: each archive is checked against its release's `SHA256SUMS` and its own file inventory, and its recorded `libc.a` hash must match `tools/toolchain.lock.json`, so a runtime built with another SDK is refused. The chosen release is recorded in `jdk-release.json`, the component seal and the draft release notes. The native libraries are not compiled here either. mesa-orbis, openal-soft-orbis, sdl-orbis and lwjgl-orbis each publish a release `<prefix>-<first 12 characters of its commit>` from their own **Release** workflow; `tools/library-releases.lock.json` records the SHA-256 of each archive, and each port's `release.json` names its asset. lwjgl-orbis's platform PRX links the Mesa release that lwjgl-orbis's `dependencies.lock.json` pins, and pinning is refused unless that is the Mesa release the launcher ships. While the port repositories are private, add a `CYRENE_RELEASES_TOKEN` secret that can read their contents and releases, here and in each port repository; the launcher's jobs also clone the ports with it. The assets job installs those releases, builds the LWJGL facades against this launcher's `NativeInput`, then the launcher and desktop support. The package job downloads the runtimes and the assets artifact, verifies hashes, file inventories and source/SDK provenance, then assembles and validates the PKG. Tar archives preserve executable permissions across Actions artifact transfers. All jobs save their build logs, including nested compiler diagnostics. The CLI streams compiler output live when running in Actions.
 
-Run a complete build from the GitHub **Actions → Build Cyrene Launcher → Run workflow** page, or use:
+The feature branch `feature/elyby-yggdrasil-auth` also starts the package workflow on push. For other branches or versions, run a complete build from the GitHub **Actions → Build Cyrene Launcher → Run workflow** page, or use:
 
 ```bash
 gh workflow run release.yml -R CyreneLauncher/CyreneLauncher \

@@ -37,8 +37,9 @@ Back up configuration before uploading. Do not replace an active graphics/native
 Accounts page:
 
 - Cross on an account makes it the default.
-- Triangle on Offline edits the offline player name; on a Microsoft account it signs out.
-- Add Microsoft account opens the sign-in dialog; Circle cancels it.
+- Triangle on Offline edits the offline player name; on Ely.by accounts it signs out.
+- Microsoft account sign-in is not included; Ely.by is the only online provider.
+- Add Ely.by account asks for username/email and password, then asks for a TOTP code only when Ely.by reports that two-factor authentication is required. Ely.by accounts use Ely.by-compatible Yggdrasil servers, not standard Microsoft-authenticated servers.
 - The last row picks the selected instance's account with Left/Right or Cross:
   Follow default, Offline, or a signed-in account.
 
@@ -85,26 +86,18 @@ Vanilla instances have no mod browser. 1.14 to 1.16 render with older OpenGL thr
 compatibility profile and are less tested; 1.14 to 1.16 also use Mojang's current log4j
 configuration, which disables the Log4Shell lookup.
 
+## Ely.by sign-in
+
+Accounts → Add Ely.by account accepts an Ely.by username/email and password. When Ely.by reports a TOTP challenge, enter the current 6–8 digit authenticator code. The launcher stores Ely.by access/client token metadata separately from profile metadata; the password is not saved. Before Play, the launcher refreshes the Ely.by session and verifies authlib-injector; the Ely.by session service is activated only for that game launch.
+
+Ely.by authentication does not grant Microsoft/Mojang account ownership and does not sign in to ordinary Microsoft online-mode servers. Join servers that explicitly support Ely.by authentication. Ely.by account creation, token refresh and authlib-injector session routing are implemented; the Orbis runtime and multiplayer behavior still require real PS4 validation.
+
 ## Microsoft sign-in
 
-Copy `microsoft-auth.properties.example` to
-`/data/orbis-jdk/launcher/microsoft-auth.properties` and set your approved application's
-`client_id`. Configure it as a public client with personal Microsoft account support and
-allow device authorization/public client flows. **No client secret is used or stored.**
-
-Without that file, Add Microsoft account shows the instructions above instead of signing in.
-The client ID must also be approved for the Minecraft services API; an unapproved ID signs in
-to Microsoft and Xbox but is rejected at the Minecraft login step.
-
-Accounts → Add Microsoft account starts device sign-in. Scan the QR or visit the displayed
-Microsoft URL, then enter the displayed user code. The QR encodes the verification URL;
-it does not automatically submit the code. The launcher waits at Microsoft's polling
-interval and handles expiry, cancellation, ownership and account restrictions.
-
-Profile metadata and refresh credentials are separate local files. Refresh credentials use
-owner-only permissions where supported, but are not encrypted; protect console FTP access.
-Access tokens stay in memory. Sign-out removes the local refresh credential. Authentication
-failure never silently switches to Offline. Offline is an explicit account choice.
+Microsoft account authentication is removed from this Ely.by-only build. No Microsoft OAuth,
+application registration or authentication secret is required.
+Official Mojang/Microsoft-hosted game metadata and artifact downloads remain unrelated game
+infrastructure. Offline profiles remain explicit local profiles gated by a saved Ely.by account.
 
 ## Validation status
 
@@ -129,8 +122,8 @@ flowchart LR
     Detail -->|Manage mods| Mods
     Mods --> Search --> Review[Review dependencies and warnings]
     Review -->|Confirm| Install[Install into the named instance]
-    Accounts -->|Add Microsoft| QR[QR and user code]
-    QR -->|Authorize| Account[Saved account]
+    Accounts -->|Add Ely.by| Ely[Ely.by credentials and optional TOTP]
+    Ely -->|Authenticate| Account[Saved Ely.by account]
     Account -->|Default or override| Detail
     Detail -->|Play| Check[Check account]
     Check --> Restart[Prepare and restart]

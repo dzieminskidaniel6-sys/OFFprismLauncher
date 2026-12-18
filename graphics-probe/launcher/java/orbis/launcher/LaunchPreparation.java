@@ -40,10 +40,12 @@ final class LaunchPreparation {
 
     LaunchRequest prepare(InstanceStore.Instance instance, String accountId) throws IOException {
         rollback(); // A previous interrupted transaction cannot contaminate this one.
+        LaunchStage.enter("instance-validation");
         validateInstance(instance);
         VersionStore.Installed version = config.installed(instance);
         if (version == null && config.launcherOnly)
             throw new IOException("Install and select a Minecraft version before playing");
+        Runtimes.Runtime launchRuntime = runtime(config.runtimes, version);
         if (version != null) config.versions.verifyLoader(version);
         if (version != null && config.versions.upgradeLwjgl(version))
             System.out.println("launcher: Minecraft " + version.minecraft() + " now runs on LWJGL 3.3.3");
@@ -54,16 +56,28 @@ final class LaunchPreparation {
             System.err.println("launcher: console mod settings not applied: " + failure.getMessage());
         }
         LaunchRequest request = LaunchRequest.create(instance.id(), accountId);
+        LaunchStage.enter("runner-setting-backup");
         byte[] originalOptions = LauncherFiles.read(optionsFile, MAX_FILE_BYTES);
         byte[] originalConf = LauncherFiles.read(confFile, MAX_FILE_BYTES);
         List<String> extra = new ArrayList<>(compatibilityMod(version));
+        AccountStore.Account launchAccount = new AccountStore(config.home, config.runnerRoot).resolveAccount(accountId);
+        if ("elyby".equals(launchAccount.kind())) {
+            LaunchStage.enter("java-agent-capability-check");
+            // Fail before writing runner files: an unsupported agent otherwise fails JNI startup in a process
+            // that can no longer show an error, leaving the last "Starting Minecraft" frame on screen.
+            // A null runtime means runner.conf's default java_home, not "no runtime".
+            JavaAgentSupport.requireJavaAgents(launchRuntime != null ? launchRuntime : config.runtimes.fallback,
+                    "Ely.by sessions");
+            LaunchStage.enter("authlib-injector-download");
+            extra.addAll(ElyByAuthClient.authlibInjectorOptions(config.home));
+        }
         extra.addAll(lwjglOptions(version));
         // The instance's own JVM arguments last, after checking none takes over what the runner manages.
         try { extra.addAll(InstanceArguments.jvm(instance.jvmArgs())); }
         catch (IllegalArgumentException invalid) { throw new IOException("JVM arguments: " + invalid.getMessage()); }
         byte[] preparedOptions = options(originalOptions, instance, version, extra);
         byte[] preparedConf = configuration(originalConf, instance.gameDir(), config.debugLog, version,
-                runtime(config.runtimes, version));
+                launchRuntime);
         if (preparedOptions.length > MAX_FILE_BYTES || preparedConf.length > MAX_FILE_BYTES)
             throw new IOException("Prepared runner settings are too large");
         JsonObject saved = new JsonObject();
@@ -104,6 +118,7 @@ final class LaunchPreparation {
     private static final long FALLBACK_MILLIS = 30_000;
 
     LaunchRequest consume(String invocationIntent) throws IOException {
+        LaunchStage.enter("launch-intent-validation");
         String text = null;
         try {
             if (Files.exists(nextStart, LinkOption.NOFOLLOW_LINKS)) {

@@ -289,9 +289,9 @@ public final class LauncherLogicTest {
         String[] args = LaunchArguments.build(new String[0], store.selected(), session);
         check(args[args.length - 1].equals("--demo"), "Minecraft arguments follow the managed ones: " + List.of(args));
         AccountStore accounts = new AccountStore(root.resolve("offline-home"), root.resolve("runner"));
-        accounts.putMicrosoft("0123456789abcdef0123456789abcdef", "Owner", "client", "refresh");
+        accounts.putElyBy("0123456789abcdef0123456789abcdef", "Owner", "access", "client");
         AccountStore.Account offline = accounts.putOffline("LocalPlayer");
-        AccountStore.Session offlineSession = new MicrosoftAuthClient(accounts, root.resolve("offline-home")).refresh(offline.id());
+        AccountStore.Session offlineSession = accounts.offlineSession(offline.id());
         List<String> offlineArgs = List.of(LaunchArguments.build(new String[]{"--accessToken", "premium-secret",
                 "--xuid", "premium-xuid", "--clientId=premium-client", "--username", "Owner"}, store.selected(), offlineSession));
         check(!offlineArgs.contains("premium-secret") && !offlineArgs.contains("premium-xuid")
@@ -466,15 +466,15 @@ public final class LauncherLogicTest {
         check(accounts.defaultAccount() == null, "a fresh launcher has no default account");
         check(!accounts.hasOwnedMinecraft(), "a fresh launcher asks for an account before installing");
         try {
-            accounts.putMicrosoft("ffffffffffffffffffffffffffffffff", "TooLarge", "client", "x".repeat(20000));
+            accounts.putElyBy("ffffffffffffffffffffffffffffffff", "TooLarge", "access", "x".repeat(20000));
             check(false, "oversized credentials must be rejected");
         } catch (IOException rejected) {
             check(accounts.list().isEmpty() && accounts.defaultAccount() == null,
                     "rejected credentials leave no in-memory user or default");
         }
-        accounts.putMicrosoft("0123456789abcdef0123456789abcdef", "Tester", "00000000-0000-0000-0000-000000000000",
-                "refresh");
-        check(accounts.hasOwnedMinecraft(), "a saved Microsoft account unlocks installs");
+        accounts.putElyBy("0123456789abcdef0123456789abcdef", "Tester", "access-token",
+                "client-token");
+        check(accounts.hasOwnedMinecraft(), "a saved Ely.by account unlocks installs");
         check(accounts.defaultAccount().username().equals("Tester"), "the first own account becomes default");
         AccountStore reopened = new AccountStore(root.resolve("home"), root.resolve("runner"));
         check(reopened.list().size() == 1, "reopening retains only the user account");
@@ -1053,9 +1053,9 @@ public final class LauncherLogicTest {
         System.setProperty("orbis.launcher.gameMetadata", metadata.toString());
         System.setProperty("user.dir", root.resolve("game").toString());
         LauncherConfig config = LauncherConfig.load();
-        // A saved Microsoft account; without a client configuration its refresh fails safely.
-        if (seed % 2 == 0) new AccountStore(config.home, config.runnerRoot).putMicrosoft(
-                "0123456789abcdef0123456789abcdef", "Tester", "00000000-0000-0000-0000-000000000000", "refresh");
+        // A saved Ely.by account unlocks install eligibility.
+        if (seed % 2 == 0) new AccountStore(config.home, config.runnerRoot).putElyBy(
+                "0123456789abcdef0123456789abcdef", "Owner", "access", "client");
         FakePacks packs = new FakePacks(random);
         FakeModrinth modrinth = new FakeModrinth(random, packs);
         TestScreen screen = new TestScreen(config, new HeadlessRenderer(), modrinth,
