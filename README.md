@@ -1,6 +1,6 @@
 # Cyrene Launcher
 
-Play Minecraft: Java Edition on your PS4. Cyrene Launcher lets you sign in with Microsoft, install Minecraft versions, create separate game instances, and browse mods and modpacks from Modrinth.
+Play Minecraft: Java Edition on your PS4. Cyrene Launcher lets you sign in with Ely.by, install Minecraft versions, create separate game instances, and browse mods and modpacks from Modrinth.
 
 **[Download Cyrene Launcher](https://github.com/CyreneLauncher/CyreneLauncher/releases/latest)** · **[Report a problem](https://github.com/CyreneLauncher/CyreneLauncher/issues)**
 
@@ -9,11 +9,11 @@ This guide covers the current launcher. Older releases may have different menus 
 ## What you need
 
 - A PS4 already set up to install and run homebrew `.pkg` applications.
-- Your own Microsoft account that owns **Minecraft: Java Edition**.
+- Your own Ely.by account.
 - Internet access for sign-in, game installation, mods, and runtime downloads.
 - Free console storage for the launcher, games, runtimes, mods, and worlds. Large modpacks need more space.
 - A controller for launcher navigation. A keyboard and mouse are useful for Minecraft; controller gameplay depends on the game's controller mod and setup.
-- A phone or computer with a browser to complete Microsoft sign-in.
+- Internet access for Ely.by sign-in.
 
 The package includes the launcher's Java runtime and graphics libraries. You do not need to compile anything or install Java manually. Minecraft itself is downloaded after you sign in.
 
@@ -44,26 +44,27 @@ Select a text field to edit it. With a controller, the PS4 system keyboard opens
 
 Some pages have extra controls. Follow the on-screen hints when searching, managing mods, or confirming an action.
 
-## Sign in to Microsoft
+## Sign in to Ely.by
 
-1. Open **Accounts** and select **Add Microsoft account**.
-2. Scan the QR code with your phone, or open the Microsoft address shown on screen.
-3. Enter the displayed sign-in code. Scanning the QR opens the website; you still need to enter the code.
-4. Sign in with the account that owns Minecraft: Java Edition and complete the browser prompts.
-5. Leave the launcher dialog open while it checks your account. Your Minecraft profile appears in **Accounts** when sign-in completes.
-6. Select your account with **Cross / Enter** to use it.
+1. Open **Accounts** and select **Add Ely.by account**.
+2. Enter your Ely.by username/email and password.
+3. If your Ely.by account uses two-factor authentication, enter the 6–8 digit code when prompted.
+4. Your Ely.by profile appears in **Accounts** when sign-in completes.
+5. Select your account with **Cross / Enter** to use it.
 
-If the code expires, cancel and start again. **Circle / Escape** cancels sign-in. To switch accounts later, select another account on the Accounts page. To sign out, highlight the account, press **Triangle**, and confirm.
+To switch accounts later, select another account on the Accounts page. To sign out, highlight the account, press **Triangle**, and confirm. Signing out also tries to revoke the Ely.by session online when possible.
 
 You use your own account; Cyrene does not supply a Minecraft account or license. Keep saved account credentials private when copying files from the console.
 
 ### Play without an internet connection
 
-After signing in with a Microsoft account that owns Minecraft: Java Edition, **Add offline account** appears in **Accounts**. Select it, enter a player name (1–16 letters, numbers, or underscores), and accept. The new profile is selected automatically. Choose an already installed instance and press **Play**.
+After signing in with an Ely.by account, **Add offline account** appears in **Accounts**. Select it, enter a player name (1–16 letters, numbers, or underscores), and accept. The new profile is selected automatically. Choose an already installed instance and press **Play**.
 
-Keep at least one verified Microsoft account saved in the launcher. Signing out your last premium account removes offline profiles; sign in again to create them. Offline profiles have separate player identities, so worlds can give them different inventories and progress from your Microsoft profile.
+Keep at least one verified Ely.by account saved in the launcher. Signing out your last Ely.by account removes offline profiles; sign in again to create them. Offline profiles have separate player identities, so worlds can give them different inventories and progress from your Ely.by profile.
 
-Offline play supports installed games and single-player worlds. Downloads and first-time setup still need internet access. Servers that verify Minecraft accounts require you to select your Microsoft account instead. To switch profiles, select one in **Accounts**; to remove an offline profile, highlight it, press **Triangle**, and confirm.
+Offline play supports installed games and single-player worlds. Downloads and first-time setup still need internet access. Multiplayer servers that require a specific authentication service may require the matching account type; Ely.by-authenticated sessions work on servers configured for Ely.by/authlib-injector. To switch profiles, select one in **Accounts**; to remove an offline profile, highlight it, press **Triangle**, and confirm.
+
+> **PS4 runtime note:** Ely.by game sessions inject `authlib-injector` as a Java agent (`-javaagent`). All shipped Orbis runtimes (17, 21 and 25) omit `java.instrument` from their `release` files, so this launcher now refuses an Ely.by Play before restarting: it shows "Ely.by sessions need Java agents… Use an offline profile…" instead of leaving a frozen loading screen. Native startup failures are likewise reported on the next launch via `runner/startup-error.txt` and then exit after a short delay. Remove `/data/orbis-jdk/runner/park-on-error` only when deliberately diagnosing a stalled frame on device. Ely.by-authenticated Minecraft launch remains unverified until a runtime with Java-agent support is built and tested on PS4.
 
 ## Create your first Minecraft instance
 
@@ -150,7 +151,7 @@ Leave custom launch arguments empty unless you need a specific setting. The laun
 
 Updates use the same application identity and preserve existing settings and game data. Keep `/data/orbis-jdk` intact. Install the full launcher package to update its bundled components; you do not need to replace individual graphics libraries.
 
-Java 21 and 25 runtimes are checked for updates when needed. An installed runtime is retained if its update check fails; first-time installation still needs internet access. Microsoft sign-in and online play have their own connection requirements. Interrupted Minecraft, mod/modpack, and Java runtime downloads keep partial data. Retry the same operation to resume where the server supports it; servers without resume support start that file again. Already verified files are reused, and a checksum mismatch discards the incomplete file before another attempt.
+Java 21 and 25 runtimes are checked for updates when needed. An installed runtime is retained if its update check fails; first-time installation still needs internet access. Ely.by sign-in and online play have their own connection requirements. Interrupted Minecraft, mod/modpack, and Java runtime downloads keep partial data. Retry the same operation to resume where the server supports it; servers without resume support start that file again. Already verified files are reused, and a checksum mismatch discards the incomplete file before another attempt.
 
 ## Back up your worlds
 
@@ -176,7 +177,7 @@ Copy the whole instance folder to preserve its setup, or at least `saves/` to pr
 
 | Problem | What to try |
 | --- | --- |
-| Sign-in code expired | Cancel and choose **Add Microsoft account** again to get a new code. |
+| Ely.by sign-in failed | Check username/password (and TOTP if enabled), then try again. |
 | Minecraft ownership check fails | Confirm you used the account that owns **Java Edition**. A Bedrock-only purchase does not satisfy the Java ownership check. |
 | Sign-in says it is not configured | Report the exact message and package version. Application registration is configured by the release maintainer; players should not need to register an Azure application. |
 | Download or runtime installation fails | Check internet access and free space, then retry. Java 21/25 must finish downloading before games needing them can launch. |

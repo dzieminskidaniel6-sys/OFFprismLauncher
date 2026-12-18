@@ -37,8 +37,8 @@ final class LauncherScreenshots {
         System.setProperty("orbis.launcher.gameMetadata", metadata.toString());
         System.setProperty("user.dir", root.resolve("game").toString());
         LauncherConfig config = LauncherConfig.load();
-        new AccountStore(config.home, config.runnerRoot).putMicrosoft(
-                "0123456789abcdef0123456789abcdef", "Steve", "00000000-0000-0000-0000-000000000000", "refresh");
+        new AccountStore(config.home, config.runnerRoot).putElyBy(
+                "0123456789abcdef0123456789abcdef", "Steve", "access", "client");
 
         if (!glfwInit()) throw new IllegalStateException("glfwInit failed");
         glfwDefaultWindowHints();

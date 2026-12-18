@@ -37,8 +37,9 @@ Back up configuration before uploading. Do not replace an active graphics/native
 Accounts page:
 
 - Cross on an account makes it the default.
-- Triangle on Offline edits the offline player name; on a Microsoft account it signs out.
-- Add Microsoft account opens the sign-in dialog; Circle cancels it.
+- Triangle on Offline edits the offline player name; on Microsoft or Ely.by accounts it signs out.
+- Add Microsoft account opens the device-code sign-in dialog; Circle cancels it.
+- Add Ely.by account asks for username/email and password, then asks for a TOTP code only when Ely.by reports that two-factor authentication is required. Ely.by accounts use Ely.by-compatible Yggdrasil servers, not standard Microsoft-authenticated servers.
 - The last row picks the selected instance's account with Left/Right or Cross:
   Follow default, Offline, or a signed-in account.
 
@@ -84,6 +85,12 @@ Quilt instances use Fabric mods from Modrinth (Quilt runs them; Quilt-only mods 
 Vanilla instances have no mod browser. 1.14 to 1.16 render with older OpenGL through the driver's
 compatibility profile and are less tested; 1.14 to 1.16 also use Mojang's current log4j
 configuration, which disables the Log4Shell lookup.
+
+## Ely.by sign-in
+
+Accounts → Add Ely.by account accepts an Ely.by username/email and password. When the API reports a TOTP challenge, enter the current 6–8 digit authenticator code. The launcher stores Ely.by access and client tokens separately from Microsoft credentials. The password is not saved. Before Play, the launcher refreshes the Ely.by session and downloads/verifies authlib-injector if needed; the Ely.by session service is activated only for that game launch.
+
+Ely.by authentication does not grant Microsoft/Mojang ownership and does not sign in to ordinary Microsoft online-mode servers. Join servers that explicitly support Ely.by authentication. Ely.by account creation, token refresh, and authlib-injector session routing are implemented on the feature branch; the Orbis agent/runtime compatibility and multiplayer behavior still need real PS4 validation.
 
 ## Microsoft sign-in
 

@@ -64,19 +64,10 @@ volume type, and its patch content flags are unfinished.
 
 ## Build secrets
 
-Release launchers embed the Microsoft application (client) ID. It is never committed: put it in the
-untracked `secrets.env` (copy `secrets.env.example`), or in CI set `ORBIS_MSA_CLIENT_ID` from a
-repository secret, for example in a GitHub Actions step:
-
-```yaml
-env:
-  ORBIS_MSA_CLIENT_ID: ${{ secrets.ORBIS_MSA_CLIENT_ID }}
-```
-
-`graphics-probe/tools/build_launcher.py` encodes it into `orbis-launcher.jar`. A build without it
-falls back to `/data/orbis-jdk/launcher/microsoft-auth.properties`. The encoding only prevents
-casual discovery; a public client ID is visible in every sign-in request. Keep a private copy of
-`secrets.env`: the repository bundles in `orbis-port-backups` do not include untracked files.
+No Microsoft OAuth client ID is required for the Ely.by-only launcher build. Keep any account
+credentials out of the repository and CI logs. If future platform-specific signing or private
+distribution secrets are added, store them in untracked local files or CI secrets and never commit
+them.
 
 ## Console acceptance and upgrade
 
