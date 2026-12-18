@@ -20,6 +20,7 @@ public final class Launcher {
         // Start logging before config/continuation recovery: failures in either stage used to
         // escape before launcher.log existed, leaving early startup crashes without a trace.
         Path logHome = Path.of("/data/orbis-jdk/logs");
+        keepLog(logHome.resolve("offprism.log"));
         keepLog(logHome.resolve("orbis-runner.log"));
         LauncherConfig config;
         try {
@@ -109,16 +110,24 @@ public final class Launcher {
      */
     private static void keepLog(Path file) {
         try {
-            // Append to the runner's shared log; never rotate/truncate it during launcher restarts.
+            // Append-only diagnostics; the primary offprism log has a bounded one-generation rotation.
             Files.createDirectories(file.getParent());
+            LauncherFiles.rejectSymlinks(file);
+            if (file.getFileName().toString().equals("offprism.log") && Files.isRegularFile(file)
+                    && Files.size(file) > 8L * 1024 * 1024) {
+                Path previous = file.resolveSibling("offprism.log.1");
+                Files.move(file, previous, java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+                        java.nio.file.StandardCopyOption.COPY_ATTRIBUTES);
+            }
             java.io.OutputStream log = Files.newOutputStream(file,
                     java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.WRITE,
                     java.nio.file.StandardOpenOption.APPEND);
             System.setOut(new java.io.PrintStream(new Tee(System.out, log), true, StandardCharsets.UTF_8));
             System.setErr(new java.io.PrintStream(new Tee(System.err, log), true, StandardCharsets.UTF_8));
-            System.out.println("launcher: started " + java.time.Instant.now());
+            System.out.println("launcher: started session=" + java.util.UUID.randomUUID()
+                    + " timestamp=" + java.time.Instant.now());
         } catch (java.io.IOException unavailable) {
-            System.err.println("launcher: no launcher.log: " + unavailable);
+            System.err.println("launcher: no diagnostic log at " + file + ": " + unavailable);
         }
     }
 

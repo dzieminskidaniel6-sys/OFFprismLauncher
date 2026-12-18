@@ -41,16 +41,16 @@ Still required before calling this stable:
 
 ## Existing repository constraints
 
-- `AccountStore` currently recognizes Microsoft and offline account kinds; offline profiles are explicitly gated by a saved Microsoft-owned Java Edition account.
-- `MicrosoftAuthClient` currently owns Microsoft device-code, Xbox, Minecraft Services, and refresh logic. Do not weaken its ownership checks as a shortcut for adding Ely.by.
-- The current release workflow requires `ORBIS_MSA_CLIENT_ID` and the package also depends on pinned Orbis JDK/native-library artifacts. A first-party Ely.by login does not itself eliminate build dependencies or produce a PKG.
-- Keep the work on a feature branch. Do not change the original upstream repository.
+- `AccountStore` recognizes Ely.by and offline account kinds. Offline profiles are gated by a saved Ely.by session, not Microsoft ownership.
+- Microsoft device-code, Xbox, and Minecraft Services authentication has been removed. Official Minecraft metadata and game-file downloads remain independent infrastructure.
+- The release workflow has no Microsoft application-secret requirement and depends on pinned Orbis JDK/native-library artifacts.
+- Ely.by login does not itself eliminate runtime build dependencies or guarantee a PKG.
 
 ## Acceptance criteria
 
 - A fresh install can add an Ely.by account without a Microsoft account or Microsoft client ID (implemented; pending live test).
 - A valid Ely.by account can launch with its Yggdrasil session routed through authlib-injector (implemented; pending Orbis runtime and console test).
 - Ely.by-compatible servers accept the session and the player profile/skin resolves (not yet verified on console).
-- Microsoft account flow remains provider-specific and unchanged by the Ely.by session routing.
+- Microsoft account flow is removed; Ely.by is the only online account provider.
 - No passwords or tokens are intentionally logged or committed.
 - A validated PS4 PKG and real-console test are still required before announcing a downloadable build.

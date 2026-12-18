@@ -6,7 +6,7 @@
 /graphics-probe/results/
 __pycache__/
 
-# Build secrets (the Microsoft application ID); CI supplies ORBIS_MSA_CLIENT_ID from GitHub Secrets.
+# Optional local build secrets. Ely.by credentials and account tokens must never be committed.
 /secrets.env
 
 /build-logs/
