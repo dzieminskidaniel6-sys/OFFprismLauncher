@@ -1,0 +1,156 @@
+name: Build PS4 PKG
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish_release:
+        description: Publish a GitHub Release after a fully validated PKG build
+        required: true
+        type: boolean
+        default: false
+      release_tag:
+        description: Release tag (required only when publish_release is true)
+        required: false
+        type: string
+  push:
+    branches:
+      - main
+      - fix/early-launcher-diagnostics
+    paths:
+      - 'orbis-java-app/**'
+      - 'graphics-probe/**'
+      - 'repositories.lock.json'
+      - '.github/workflows/build-ps4-pkg.yml'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ps4-pkg-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    # PS4 cross-toolchains and runtime exports are large; use a clean Linux x86_64 runner.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    steps:
+      - name: Check out launcher
+        uses: actions/checkout@v4
+        with:
+          path: OFFprismLauncher
+          fetch-depth: 0
+
+      - name: Install host build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential clang lld cmake ninja-build meson pkg-config \
+            python3 python3-pip python3-venv python3-setuptools python3-wheel \
+            git curl wget unzip zip xz-utils bzip2 tar patch flex bison \
+            autoconf automake libtool gettext texinfo gawk perl \
+            libx11-dev libxext-dev libxrender-dev libxtst-dev libxi-dev \
+            libxrandr-dev libxinerama-dev libxcursor-dev libgl1-mesa-dev \
+            libegl1-mesa-dev libgles2-mesa-dev libwayland-dev \
+            libxkbcommon-dev libdrm-dev libgbm-dev libudev-dev \
+            zlib1g-dev libffi-dev libssl-dev
+          python3 -m pip install --break-system-packages --upgrade pip setuptools wheel
+          python3 -m pip install --break-system-packages meson ninja mako
+
+      - name: Install Java and .NET
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          architecture: x64
+
+      - name: Install .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Bootstrap exact pinned source repositories
+        working-directory: OFFprismLauncher
+        run: |
+          python3 graphics-probe/tools/repositories.py bootstrap
+          python3 graphics-probe/tools/repositories.py verify
+
+      - name: Install pinned OpenOrbis SDK and toolchain
+        run: |
+          git clone --depth 1 https://github.com/OpenOrbis/PS4-Payload-SDK.git /opt/ps4-payload-sdk
+          git clone --depth 1 https://github.com/OpenOrbis/PS4Toolchain.git /opt/PS4Toolchain
+          test -x /opt/ps4-payload-sdk/bin/orbis-clang
+          test -x /opt/PS4Toolchain/bin/linux/create-fself
+          echo "SDK=/opt/ps4-payload-sdk" >> "$GITHUB_ENV"
+          echo "TOOLCHAIN=/opt/PS4Toolchain" >> "$GITHUB_ENV"
+
+      - name: Verify repository pins and source contracts
+        working-directory: OFFprismLauncher
+        run: |
+          python3 graphics-probe/tools/repositories.py verify
+          make -C orbis-java-app check SDK=/opt/ps4-payload-sdk TOOLCHAIN=/opt/PS4Toolchain
+
+      - name: Check required prebuilt runtime and graphics inputs
+        working-directory: OFFprismLauncher
+        run: |
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          root = Path('.')
+          data = json.loads(Path('orbis-java-app/tools/runtime-package-inputs.json').read_text())
+          missing = []
+          for name, item in data['runtimes'].items():
+              p = (root / 'orbis-java-app' / item['source']).resolve()
+              if not p.is_dir():
+                  missing.append(f'{name} export: {p}')
+          for key in ('graphics', 'desktop'):
+              item = data[key]
+              p = (root / 'orbis-java-app' / item['source']).resolve()
+              if not p.exists():
+                  missing.append(f'{key} input: {p}')
+          for name, item in data.get('launcher_libraries', {}).items():
+              p = (root / 'orbis-java-app' / item['source']).resolve()
+              if not p.is_file():
+                  missing.append(f'launcher library {name}: {p}')
+          if missing:
+              print('Cannot build a self-contained PKG: required, hash-pinned target exports are absent.')
+              for item in missing:
+                  print(' - ' + item)
+              print('This workflow deliberately refuses to package placeholder or host-native files.')
+              raise SystemExit(2)
+          PY
+
+      - name: Build and validate PS4 PKG
+        working-directory: OFFprismLauncher
+        env:
+          BOOT_JDK: ${{ env.JAVA_HOME }}
+          SDK: /opt/ps4-payload-sdk
+          TOOLCHAIN: /opt/PS4Toolchain
+          PKGTOOL: /opt/PkgTool.Core.dll
+          DOTNET: dotnet
+          ATTRIBUTE: '0x00010020'
+        run: |
+          echo "A pinned PkgTool.Core.dll is required; see the preflight below."
+          make -C orbis-java-app package \
+            SDK="$SDK" TOOLCHAIN="$TOOLCHAIN" BOOT_JDK="$BOOT_JDK" \
+            PKGTOOL="$PKGTOOL" DOTNET="$DOTNET" ATTRIBUTE="$ATTRIBUTE"
+          test -s orbis-java-app/build-selfcontained/output/IV0000-OJDK00003_00-ORBISJARRUNNER01.pkg
+          sha256sum orbis-java-app/build-selfcontained/output/*.pkg
+
+      - name: Upload validated PKG artifact
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: OFFprismLauncher-PS4-Base-Belize-compatible
+          path: OFFprismLauncher/orbis-java-app/build-selfcontained/output/*.pkg
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publish release
+        if: success() && github.event_name == 'workflow_dispatch' && inputs.publish_release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ inputs.release_tag }}
+          name: OFFprismLauncher PS4 PKG ${{ inputs.release_tag }}
+          files: OFFprismLauncher/orbis-java-app/build-selfcontained/output/*.pkg
+          fail_on_unmatched_files: true
