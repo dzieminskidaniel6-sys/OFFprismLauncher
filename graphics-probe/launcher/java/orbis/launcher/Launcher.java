@@ -19,8 +19,8 @@ public final class Launcher {
     public static void main(String[] args) throws Throwable {
         // Start logging before config/continuation recovery: failures in either stage used to
         // escape before launcher.log existed, leaving early startup crashes without a trace.
-        Path logHome = Path.of(System.getProperty("orbis.launcher.home", "/data/orbis-jdk/launcher"));
-        keepLog(logHome.resolve("launcher.log"));
+        Path logHome = Path.of("/data/orbis-jdk/logs");
+        keepLog(logHome.resolve("orbis-runner.log"));
         LauncherConfig config;
         try {
             InstallContinuation.recover(Path.of(System.getProperty("orbis.launcher.home","/data/orbis-jdk/launcher")),
@@ -101,10 +101,11 @@ public final class Launcher {
      */
     private static void keepLog(Path file) {
         try {
-            // The previous launcher run's log survives one more start, as launcher.log.1.
-            if (Files.exists(file))
-                Files.move(file, file.resolveSibling("launcher.log.1"), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-            java.io.OutputStream log = Files.newOutputStream(file);
+            // Append to the runner's shared log; never rotate/truncate it during launcher restarts.
+            Files.createDirectories(file.getParent());
+            java.io.OutputStream log = Files.newOutputStream(file,
+                    java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.WRITE,
+                    java.nio.file.StandardOpenOption.APPEND);
             System.setOut(new java.io.PrintStream(new Tee(System.out, log), true, StandardCharsets.UTF_8));
             System.setErr(new java.io.PrintStream(new Tee(System.err, log), true, StandardCharsets.UTF_8));
             System.out.println("launcher: started " + java.time.Instant.now());
