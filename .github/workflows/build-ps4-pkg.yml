@@ -100,18 +100,21 @@ jobs:
           data = json.loads(Path('orbis-java-app/tools/runtime-package-inputs.json').read_text())
           missing = []
           for name, item in data['runtimes'].items():
-              p = (root / 'orbis-java-app' / item['source']).resolve()
+              p = (root / item['source']).resolve()
               if not p.is_dir():
                   missing.append(f'{name} export: {p}')
           for key in ('graphics', 'desktop'):
               item = data[key]
-              p = (root / 'orbis-java-app' / item['source']).resolve()
+              p = (root / item['source']).resolve()
               if not p.exists():
                   missing.append(f'{key} input: {p}')
           for name, item in data.get('launcher_libraries', {}).items():
-              p = (root / 'orbis-java-app' / item['source']).resolve()
+              p = (root / item['source']).resolve()
               if not p.is_file():
                   missing.append(f'launcher library {name}: {p}')
+          pkgtool = Path('/opt/PkgTool.Core.dll')
+          if not pkgtool.is_file():
+              missing.append(f'PkgTool.Core.dll: {pkgtool} (the PKG builder must be installed on the runner)')
           if missing:
               print('Cannot build a self-contained PKG: required, hash-pinned target exports are absent.')
               for item in missing:
@@ -130,7 +133,6 @@ jobs:
           DOTNET: dotnet
           ATTRIBUTE: '0x00010020'
         run: |
-          echo "A pinned PkgTool.Core.dll is required; see the preflight below."
           make -C orbis-java-app package \
             SDK="$SDK" TOOLCHAIN="$TOOLCHAIN" BOOT_JDK="$BOOT_JDK" \
             PKGTOOL="$PKGTOOL" DOTNET="$DOTNET" ATTRIBUTE="$ATTRIBUTE"
