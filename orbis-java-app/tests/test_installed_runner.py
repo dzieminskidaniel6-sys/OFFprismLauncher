@@ -130,7 +130,7 @@ with tempfile.TemporaryDirectory() as directory:
         (launcher / 'launch-preparation.json').write_text(json.dumps(journal, separators=(',', ':')))
 
     runner, launcher = prepare_stale('repair-pending-fresh')
-    write_launch_transaction(launcher, age_ms=5_000)
+    write_launch_transaction(launcher, age_ms=29_000)
     assert api.runner_config_repair_installed(str(repair_defaults).encode(), str(runner).encode(),
                                               str(launcher).encode(), error, len(error)) == 0, error.value
     assert (runner / 'runner.conf').read_bytes() == stale_conf, 'a fresh prepared game launch is untouched'
@@ -154,7 +154,10 @@ with tempfile.TemporaryDirectory() as directory:
         directory = preserved / name
         directory.mkdir(parents=True, exist_ok=True)
         (directory / 'sentinel').write_bytes((name + '-preserved').encode())
-    write_launch_transaction(launcher, age_ms=45_000)
+    game_file = preserved / 'instances/instance_1/versions/client.jar'
+    game_file.parent.mkdir(parents=True)
+    game_file.write_bytes(b'game-preserved')
+    write_launch_transaction(launcher, age_ms=31_000)
     assert api.runner_config_repair_installed(str(repair_defaults).encode(), str(runner).encode(),
                                               str(launcher).encode(), error, len(error)) > 0, error.value
     assert (runner / 'runner.conf').read_bytes() == default_conf, 'stale launch restores canonical runner defaults'
@@ -164,8 +167,11 @@ with tempfile.TemporaryDirectory() as directory:
     assert not (launcher / 'next-start').exists() and not (launcher / 'launch-preparation.json').exists()
     assert (launcher / 'next-start.stale').exists() and (launcher / 'launch-preparation.json.stale').exists()
     assert (launcher / 'logs/startup-error').exists(), 'recovery writes credential-free startup evidence'
+    for name in ('main-class.txt', 'app-args.txt', 'target.jar', 'version.json'):
+        assert (runner / name).read_bytes() == b'stale\n', name + ' game/runner payload must be preserved'
     for name in ('accounts', 'instances', 'downloads', 'licenses', 'saves'):
         assert (preserved / name / 'sentinel').read_bytes() == (name + '-preserved').encode(), name
+    assert game_file.read_bytes() == b'game-preserved'
 
     runner, launcher = prepare_stale('repair-pending-invalid')
     (launcher / 'next-start').write_text('{invalid')

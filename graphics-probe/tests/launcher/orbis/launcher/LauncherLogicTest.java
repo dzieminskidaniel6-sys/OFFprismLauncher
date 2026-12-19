@@ -433,6 +433,9 @@ public final class LauncherLogicTest {
             Path accounts = Files.writeString(home.resolve("accounts.json"), "account-preserved");
             Path instances = Files.createDirectories(home.resolve("instances"));
             Files.writeString(instances.resolve("instances.json"), "instance-preserved");
+            Path gameFile = Files.createDirectories(instances.resolve("instance_1/versions"))
+                    .resolve("client.jar");
+            Files.writeString(gameFile, "game-preserved");
             Path downloads = Files.createDirectories(home.resolve("cache/downloads"));
             Files.writeString(downloads.resolve("modpack.zip"), "download-preserved");
             Path licenses = Files.createDirectories(home.resolve("licenses"));
@@ -441,7 +444,10 @@ public final class LauncherLogicTest {
             Files.writeString(saves.resolve("world.dat"), "save-preserved");
             Path conf = Files.writeString(runner.resolve("runner.conf"), "prepared-launch-conf\n");
             Path options = Files.writeString(runner.resolve("jvm-options.txt"), "prepared-launch-options\n");
-            LaunchRequest fresh = LaunchRequest.create("instance_1", "offline_1");
+            for (String gameFile : List.of("main-class.txt", "app-args.txt", "target.jar", "version.json"))
+                Files.writeString(runner.resolve(gameFile), "game-payload-preserved");
+            LaunchRequest fresh = new LaunchRequest(LaunchRequest.SCHEMA, "instance_1", "offline_1",
+                    System.currentTimeMillis() - 29_000, "12345678-1234-1234-1234-123456789abc");
             writeRecoveryJournal(home, fresh);
             Files.writeString(home.resolve("next-start"), fresh.encode());
             try {
@@ -466,6 +472,9 @@ public final class LauncherLogicTest {
                     "prepared runner.conf is backed up before restore");
             check(Files.readString(runner.resolve("jvm-options.txt.failed")).equals("prepared-launch-options\n"),
                     "prepared options are backed up before restore");
+            for (String gameFile : List.of("main-class.txt", "app-args.txt", "target.jar", "version.json"))
+                check(Files.readString(runner.resolve(gameFile)).equals("game-payload-preserved"),
+                        "launch recovery preserves " + gameFile);
             check(Files.exists(home.resolve("next-start.failed"))
                     && Files.exists(home.resolve("launch-preparation.json.failed")), "stale markers are quarantined");
             String evidence = Files.readString(home.resolve("logs/startup-error"));
@@ -475,8 +484,9 @@ public final class LauncherLogicTest {
                     && Files.readString(instances.resolve("instances.json")).equals("instance-preserved")
                     && Files.readString(downloads.resolve("modpack.zip")).equals("download-preserved")
                     && Files.readString(licenses.resolve("verified.json")).equals("license-preserved")
-                    && Files.readString(saves.resolve("world.dat")).equals("save-preserved"),
-                    "launch recovery never removes accounts, instances, downloads, licenses, or saves");
+                    && Files.readString(saves.resolve("world.dat")).equals("save-preserved")
+                    && Files.readString(gameFile).equals("game-preserved"),
+                    "launch recovery never removes accounts, instances, downloads, licenses, saves, or game files");
             java.io.PrintStream previousError = System.err;
             java.io.ByteArrayOutputStream captured = new java.io.ByteArrayOutputStream();
             try {

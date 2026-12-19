@@ -3,6 +3,7 @@ on:
   push:
     branches:
       - feature/elyby-yggdrasil-auth
+      - fix/upgrade-without-uninstall
   workflow_dispatch:
     inputs:
       version:
@@ -80,6 +81,8 @@ jobs:
           done < library-releases.txt
       - name: Install libraries, build launcher and desktop support
         run: orbis-launcher/orbis assets --jobs 4 --from "$GITHUB_WORKSPACE/incoming/libraries"
+      - name: Compile and test Java launcher logic
+        run: python3 orbis-launcher/graphics-probe/tests/test_launcher.py
       - name: Test Ely.by account storage
         run: python3 -m unittest discover -s orbis-launcher/graphics-probe/tests -p 'test_elyby_accounts.py' -v
       - name: Archive audited assets
