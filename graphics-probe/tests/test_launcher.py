@@ -21,7 +21,10 @@ def main():
     classpath = ':'.join(str(JARS / name) for name in (
         'lwjgl-3.2.2.jar', 'lwjgl-opengl-3.2.2.jar', 'lwjgl-glfw-3.2.2.jar')) + f':{GSON}'
     classpath += ''.join(':' + str(path) for path in launcher_deps.jars())
+    native_runner = ROOT.parent / 'orbis-java-app/src/runner/lwjgl'
     sources = sorted((ROOT / 'launcher/java').rglob('*.java')) + sorted((ROOT / 'tests/launcher').rglob('*.java'))
+    sources += [native_runner / 'JsonReader.java', native_runner / 'JsonFields.java',
+                native_runner / 'LaunchPlanException.java']
     # The launcher JAR embeds the compatibility mod; Play extracts it from the class path.
     subprocess.run([sys.executable, str(ROOT / 'tools/build_launcher.py'), '--boot-jdk', str(JDK17),
                     '--java22-jdk', str(JDK25), '--jars', str(JARS), '--gson', str(GSON)],
