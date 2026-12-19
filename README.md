@@ -1,10 +1,16 @@
-# Cyrene Launcher
+# OFFprismLauncher
 
-Play Minecraft: Java Edition on your PS4. Cyrene Launcher lets you sign in with Ely.by, install Minecraft versions, create separate game instances, and browse mods and modpacks from Modrinth.
+OFFprismLauncher is a PS4 Minecraft: Java Edition launcher fork, rebuilt for Ely.by accounts, downloadable Minecraft versions, separate game instances, Fabric/Quilt/Forge/NeoForge loaders, and Modrinth mods/modpacks.
 
-**[Download Cyrene Launcher](https://github.com/CyreneLauncher/CyreneLauncher/releases/latest)** · **[Report a problem](https://github.com/CyreneLauncher/CyreneLauncher/issues)**
+**[Download OFFprismLauncher](https://github.com/dzieminskidaniel6-sys/OFFprismLauncher/releases)** · **[Report a problem](https://github.com/dzieminskidaniel6-sys/OFFprismLauncher/issues)**
 
 This guide covers the current launcher. Older releases may have different menus or fewer features. Available versions and mods do not guarantee that every game or modpack will run correctly on PS4.
+
+## Credits and thanks
+
+- Thank you to the original **Prism/Prism Launcher** and **OFFprismLauncher** contributors for the launcher foundations and open-source work this project builds upon.
+- Thank you to the Minecraft, Ely.by, Modrinth, LWJGL, Fabric, Quilt, Forge, NeoForge and PS4 homebrew/open-source communities for the components and documentation that make this port possible.
+- This fork is maintained independently; it is not an official Prism Launcher or Ely.by release.
 
 ## What you need
 
@@ -19,7 +25,7 @@ The package includes the launcher's Java runtime and graphics libraries. You do 
 
 ## Install and launch
 
-1. Open the [Releases page](https://github.com/CyreneLauncher/CyreneLauncher/releases/latest).
+1. Open the [OFFprismLauncher Releases page](https://github.com/dzieminskidaniel6-sys/OFFprismLauncher/releases).
 2. Download the **Cyrene Launcher `.pkg`** from the release's **Assets** section. GitHub's **Source code** archives are for developers, not installation.
 3. Transfer the package to your PS4 using your usual homebrew package-installation method, then install it with your console's package installer.
 4. Open **Cyrene Launcher** from the PS4 home screen.

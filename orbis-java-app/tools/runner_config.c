@@ -7,6 +7,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <sys/time.h>
+#include <time.h>
 #include <unistd.h>
 
 static int fail(char *error, size_t size, const char *format, ...) {
@@ -114,6 +116,36 @@ static int read_file(const char *path, char *buffer, size_t capacity, size_t *le
     if (close(fd) < 0) return fail(error, size, "cannot close %s: %s", path, strerror(errno));
     buffer[used] = 0;
     *length = used;
+    return 1;
+}
+
+static int read_prefix(const char *path, char *buffer, size_t capacity) {
+    char chunk[4096];
+    const size_t max_journal_bytes = 1500000;
+    if (!capacity) return -1;
+    int fd = open(path, O_RDONLY);
+    if (fd < 0) return -1;
+    size_t used = 0, total = 0;
+    unsigned char last = 0;
+    for (;;) {
+        ssize_t count = read(fd, chunk, sizeof(chunk));
+        if (count < 0) {
+            if (errno == EINTR) continue;
+            close(fd);
+            return -1;
+        }
+        if (!count) break;
+        if (total + (size_t)count > max_journal_bytes) { close(fd); return -1; }
+        for (ssize_t i = 0; i < count; ++i)
+            if (chunk[i] != ' ' && chunk[i] != '\t' && chunk[i] != '\r' && chunk[i] != '\n')
+                last = (unsigned char)chunk[i];
+        size_t copy = (size_t)count;
+        if (copy > capacity - used - 1) copy = capacity - used - 1;
+        if (copy) { memcpy(buffer + used, chunk, copy); used += copy; }
+        total += (size_t)count;
+    }
+    buffer[used] = 0;
+    if (close(fd) < 0 || last != '}') return -1;
     return 1;
 }
 
@@ -284,15 +316,200 @@ static int repair_options(const char *defaults, const char *root, char *error, s
     return written < 0 ? written : 1;
 }
 
+static const char *json_field(const char *json, const char *name) {
+    char key[96];
+    if (snprintf(key, sizeof(key), "\"%s\"", name) >= (int)sizeof(key)) return NULL;
+    const char *cursor = strstr(json, key);
+    if (!cursor) return NULL;
+    cursor += strlen(key);
+    while (*cursor == ' ' || *cursor == '\t' || *cursor == '\r' || *cursor == '\n') ++cursor;
+    if (*cursor++ != ':') return NULL;
+    while (*cursor == ' ' || *cursor == '\t' || *cursor == '\r' || *cursor == '\n') ++cursor;
+    return cursor;
+}
+
+static int json_number(const char *json, const char *name, long long *value) {
+    const char *cursor = json_field(json, name);
+    if (!cursor || (*cursor != '-' && (*cursor < '0' || *cursor > '9'))) return -1;
+    char *end = NULL;
+    errno = 0;
+    long long parsed = strtoll(cursor, &end, 10);
+    if (errno || end == cursor || (*end != ',' && *end != '}' && *end != ' ' && *end != '\n')) return -1;
+    *value = parsed;
+    return 0;
+}
+
+static int json_string(const char *json, const char *name, char *output, size_t capacity) {
+    const char *cursor = json_field(json, name);
+    if (!cursor || *cursor++ != '"' || !capacity) return -1;
+    size_t used = 0;
+    while (*cursor && *cursor != '"') {
+        unsigned char value = (unsigned char)*cursor++;
+        if (value == '\\') {
+            value = (unsigned char)*cursor++;
+            if (!value) return -1;
+            if (value == 'n') value = '\n';
+            else if (value == 'r') value = '\r';
+            else if (value == 't') value = '\t';
+            else if (value != '"' && value != '\\' && value != '/') return -1;
+        }
+        if (used + 1 >= capacity) return -1;
+        output[used++] = (char)value;
+    }
+    if (*cursor != '"') return -1;
+    output[used] = 0;
+    return 0;
+}
+
+static int safe_request_id(const char *text, int uuid) {
+    size_t length = strlen(text);
+    if (uuid && length != 36) return 0;
+    if (!length || length > 64) return 0;
+    for (size_t i = 0; i < length; ++i) {
+        char c = text[i];
+        if (uuid) {
+            if (i == 8 || i == 13 || i == 18 || i == 23) {
+                if (c != '-') return 0;
+            } else if (!((c >= 'a' && c <= 'f') || (c >= '0' && c <= '9'))) return 0;
+        } else if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+                     (c >= '0' && c <= '9') || c == '_' || c == '-')) return 0;
+    }
+    return 1;
+}
+
+static int fresh_launch_transaction(const char *launch_home, const char *next_path,
+                                   const char *journal_path, int next, int journal) {
+    char request[4096], journal_text[16384], journal_request[4096], request_id[80], journal_id[80];
+    char continuation_path[1100], continuation[32768], continuation_intent[80];
+    size_t length = 0;
+    struct timeval current_time;
+    long long created = 0, schema = 0, now;
+    if (gettimeofday(&current_time, NULL) < 0) return 0;
+    now = (long long)current_time.tv_sec * 1000 + current_time.tv_usec / 1000;
+    if (!journal) return 0;
+    int read_result = read_prefix(journal_path, journal_text, sizeof(journal_text));
+    if (read_result != 1 || json_number(journal_text, "schema", &schema) < 0 || schema != 1 ||
+        json_string(journal_text, "preparation_id", journal_id, sizeof(journal_id)) < 0 ||
+        !safe_request_id(journal_id, 1) || json_string(journal_text, "request", journal_request,
+                                                       sizeof(journal_request)) < 0) return 0;
+    if (!strcmp(journal_request, "installer")) {
+        if (next) return 0;
+        if (snprintf(continuation_path, sizeof(continuation_path), "%s/install-continuation.json", launch_home) >=
+            (int)sizeof(continuation_path)) return 0;
+        read_result = read_file(continuation_path, continuation, sizeof(continuation), &length, NULL, 0);
+        if (read_result != 1 || json_number(continuation, "schema", &schema) < 0 || schema != 2 ||
+            json_number(continuation, "createdAt", &created) < 0 ||
+            json_string(continuation, "intent", continuation_intent, sizeof(continuation_intent)) < 0 ||
+            strcmp(journal_id, continuation_intent)) return 0;
+    } else {
+        if (!next || read_file(next_path, request, sizeof(request), &length, NULL, 0) != 1 ||
+            json_number(request, "schema_version", &schema) < 0 || schema != 1 ||
+            json_number(request, "created_at", &created) < 0 ||
+            json_string(request, "preparation_id", request_id, sizeof(request_id)) < 0 ||
+            !safe_request_id(request_id, 1) || strcmp(request_id, journal_id) ||
+            json_string(request, "instance_id", continuation_intent, sizeof(continuation_intent)) < 0 ||
+            !safe_request_id(continuation_intent, 0) ||
+            json_string(request, "account_id", continuation_intent, sizeof(continuation_intent)) < 0 ||
+            !safe_request_id(continuation_intent, 0) || strcmp(journal_request, request)) return 0;
+    }
+    return created <= now + 5000 && created > now - 30000;
+}
+
+static int make_directories(const char *path) {
+    char directory[1100];
+    if (!path || *path != '/' || strlen(path) >= sizeof(directory)) return -1;
+    strcpy(directory, path);
+    for (char *part = directory + 1; ; ++part) {
+        if (*part == '/' || !*part) {
+            char saved = *part; *part = 0;
+            if (*directory && mkdir(directory, 0777) < 0 && errno != EEXIST) return -1;
+            *part = saved;
+            if (!saved) break;
+        }
+    }
+    return 0;
+}
+
+static void recovery_evidence(const char *launch_home, const char *reason) {
+    char directory[1100], path[1200], line[256];
+    if (snprintf(directory, sizeof(directory), "%s/logs", launch_home) >= (int)sizeof(directory) ||
+        snprintf(path, sizeof(path), "%s/startup-error", directory) >= (int)sizeof(path) ||
+        make_directories(directory) < 0) return;
+    int fd = open(path, O_WRONLY | O_CREAT | O_APPEND, 0666);
+    if (fd < 0) return;
+    int length = snprintf(line, sizeof(line), "time=%lld recovery=%s\n", (long long)time(NULL), reason);
+    if (length > 0) {
+        size_t remaining = (size_t)length < sizeof(line) ? (size_t)length : sizeof(line) - 1;
+        const char *cursor = line;
+        while (remaining) {
+            ssize_t count = write(fd, cursor, remaining);
+            if (count < 0 && errno == EINTR) continue;
+            if (count <= 0) break;
+            cursor += count; remaining -= (size_t)count;
+        }
+    }
+    close(fd);
+}
+
+static int restore_default_file(const char *defaults, const char *root, const char *name,
+                                char *error, size_t size) {
+    char source[1024], target[1024], data[RUNNER_VM_OPTION_CAPACITY + 4096];
+    if (snprintf(source, sizeof(source), "%s/%s", defaults, name) >= (int)sizeof(source) ||
+        snprintf(target, sizeof(target), "%s/%s", root, name) >= (int)sizeof(target))
+        return fail(error, size, "default recovery path too long");
+    size_t length = 0;
+    int present = read_file(source, data, sizeof(data), &length, error, size);
+    if (present <= 0) return present ? present : fail(error, size, "canonical runner default is missing");
+    int moved = move_aside(target, error, size);
+    if (moved < 0) return moved;
+    return write_repaired(target, data, length, error, size) < 0 ? -1 : 1;
+}
+
+static int recover_failed_transaction(const char *defaults, const char *root, const char *launch_home,
+                                      const char *next_path, const char *journal_path, const char *reason,
+                                      char *error, size_t size) {
+    char runner_conf[1024], options[1024];
+    recovery_evidence(launch_home, reason);
+    if (snprintf(runner_conf, sizeof(runner_conf), "%s/runner.conf", root) >= (int)sizeof(runner_conf) ||
+        snprintf(options, sizeof(options), "%s/jvm-options.txt", root) >= (int)sizeof(options))
+        return fail(error, size, "failed launch recovery path too long");
+    /* Back up the prepared settings before quarantining the markers that explain them. */
+    int result = move_aside(runner_conf, error, size);
+    if (result < 0) return result;
+    result = move_aside(options, error, size);
+    if (result < 0) return result;
+    result = move_aside(next_path, error, size);
+    if (result < 0) return result;
+    result = move_aside(journal_path, error, size);
+    if (result < 0) return result;
+    result = restore_default_file(defaults, root, "runner.conf", error, size);
+    if (result < 0) return result;
+    result = restore_default_file(defaults, root, "jvm-options.txt", error, size);
+    if (result < 0) return result;
+    /* Preserve startup-error.txt for Launcher.main to display and consume. */
+    return 1;
+}
+
 int runner_config_repair_installed(const char *defaults, const char *root, const char *launch_home,
                                    char *error, size_t size) {
-    char next_path[1100], journal_path[1100];
+    char next_path[1100], journal_path[1100], startup_report[1100];
     if (snprintf(next_path, sizeof(next_path), "%s/%s", launch_home, RUNNER_LAUNCH_NEXT) >= (int)sizeof(next_path) ||
-        snprintf(journal_path, sizeof(journal_path), "%s/%s", launch_home, RUNNER_LAUNCH_JOURNAL) >= (int)sizeof(journal_path))
+        snprintf(journal_path, sizeof(journal_path), "%s/%s", launch_home, RUNNER_LAUNCH_JOURNAL) >= (int)sizeof(journal_path) ||
+        snprintf(startup_report, sizeof(startup_report), "%s/startup-error.txt", root) >= (int)sizeof(startup_report))
         return fail(error, size, "launch transaction path too long");
     int next = file_present(next_path), journal = file_present(journal_path);
-    if (next < 0 || journal < 0) return fail(error, size, "cannot inspect launch transaction");
-    if (next || journal) return 0;
+    int native_failed = file_present(startup_report);
+    if (next < 0 || journal < 0 || native_failed < 0)
+        return fail(error, size, "cannot inspect launch transaction");
+    if ((next || journal) && !native_failed && fresh_launch_transaction(launch_home, next_path, journal_path, next, journal))
+        return 0;
+    if (next || journal || native_failed) {
+        const char *reason = native_failed ? "native-startup-failed" : "stale-or-invalid-launch-transaction";
+        int recovered = recover_failed_transaction(defaults, root, launch_home, next_path, journal_path,
+                                                  reason, error, size);
+        if (recovered < 0) return recovered;
+        return recovered;
+    }
     int changed = 0, result = repair_conf(root, error, size);
     if (result < 0) return result;
     changed += result;

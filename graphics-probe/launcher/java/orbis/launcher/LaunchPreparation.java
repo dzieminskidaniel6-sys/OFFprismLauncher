@@ -38,6 +38,14 @@ final class LaunchPreparation {
         new LaunchPreparation(null, home, runnerRoot).rollback();
     }
 
+    /** Native startup can fail before the JVM exists; recover its still-pending launch on the next start. */
+    static void recoverAfterNativeStartupFailure(Path home, Path runnerRoot) throws IOException {
+        LaunchPreparation preparation = new LaunchPreparation(null, home, runnerRoot);
+        if (Files.exists(preparation.nextStart, LinkOption.NOFOLLOW_LINKS)
+                || Files.exists(preparation.journal, LinkOption.NOFOLLOW_LINKS))
+            preparation.recoverStalePrepared("native-startup-failed");
+    }
+
     LaunchRequest prepare(InstanceStore.Instance instance, String accountId) throws IOException {
         rollback(); // A previous interrupted transaction cannot contaminate this one.
         LaunchStage.enter("instance-validation");
@@ -123,7 +131,6 @@ final class LaunchPreparation {
         try {
             if (Files.exists(nextStart, LinkOption.NOFOLLOW_LINKS)) {
                 text = new String(LauncherFiles.read(nextStart, MAX_FILE_BYTES), StandardCharsets.UTF_8).trim();
-                Files.delete(nextStart);
             }
             if (text == null) { rollback(); return null; }
             if (!text.startsWith("{")) {
@@ -131,6 +138,7 @@ final class LaunchPreparation {
                 if (Files.exists(journal, LinkOption.NOFOLLOW_LINKS))
                     throw new IOException("A legacy launch cannot consume a new preparation");
                 InstanceStore.Instance instance = config.selectedInstance();
+                Files.deleteIfExists(nextStart);
                 return LaunchRequest.create(instance.id(), new AccountStore(config.home, config.runnerRoot)
                         .resolveAccount("").id());
             }
@@ -152,7 +160,10 @@ final class LaunchPreparation {
             // for chdir: relative native and Java files must see the same instance directory.
             if (!Path.of(System.getProperty("user.dir")).toAbsolutePath().normalize().equals(instance.gameDir()))
                 throw new IOException("Instance working directory was not applied; choose Play again");
-            rollback();
+            restore(saved, "options", optionsFile);
+            restore(saved, "conf", confFile);
+            Files.deleteIfExists(nextStart);
+            Files.deleteIfExists(journal);
             return request;
         } catch (IOException | RuntimeException invalid) {
             try { rollback(); } catch (IOException recovery) { invalid.addSuppressed(recovery); }
@@ -163,11 +174,45 @@ final class LaunchPreparation {
 
     void rollback() throws IOException {
         LauncherFiles.rejectSymlinks(nextStart);
-        Files.deleteIfExists(nextStart);
-        if (!Files.exists(journal, LinkOption.NOFOLLOW_LINKS)) return;
+        LauncherFiles.rejectSymlinks(journal);
+        boolean hasNext = Files.exists(nextStart, LinkOption.NOFOLLOW_LINKS);
+        boolean hasJournal = Files.exists(journal, LinkOption.NOFOLLOW_LINKS);
+        if (!hasNext && !hasJournal) return;
         JsonObject saved;
         try { saved = readJournal(); }
-        catch (RuntimeException invalid) { throw new IOException("The launch recovery journal is invalid"); }
+        catch (IOException | RuntimeException invalid) {
+            recoverStalePrepared("invalid-launch-journal");
+            return;
+        }
+        String requestText;
+        try { requestText = saved.has("request") ? saved.get("request").getAsString() : ""; }
+        catch (RuntimeException invalid) {
+            recoverStalePrepared("invalid-launch-journal");
+            return;
+        }
+        if (hasNext) {
+            try {
+                String pendingText = new String(LauncherFiles.read(nextStart, MAX_FILE_BYTES), StandardCharsets.UTF_8).trim();
+                LaunchRequest pending = LaunchRequest.decode(pendingText);
+                if (!requestText.equals(pending.encode())
+                        || !pending.preparationId().equals(saved.get("preparation_id").getAsString())) {
+                    recoverStalePrepared("mismatched-launch-transaction");
+                    return;
+                }
+                if (isFresh(pending.createdAt()))
+                    throw new IOException("A fresh launch transaction is still pending");
+                recoverStalePrepared("expired-launch-request");
+                return;
+            } catch (IOException | RuntimeException invalid) {
+                if (invalid instanceof IOException io && io.getMessage() != null
+                        && io.getMessage().contains("still pending")) throw io;
+                recoverStalePrepared("invalid-or-expired-launch-request");
+                return;
+            }
+        } else if (!"installer".equals(requestText)) {
+            recoverStalePrepared("incomplete-launch-transaction");
+            return;
+        }
         IOException failure = null;
         try { restore(saved, "options", optionsFile); }
         catch (IOException | RuntimeException conflict) { failure = new IOException("Could not restore JVM options", conflict); }
@@ -177,7 +222,72 @@ final class LaunchPreparation {
             if (failure == null) failure = next; else failure.addSuppressed(next);
         }
         if (failure != null) throw failure;
+        Files.deleteIfExists(nextStart);
         Files.delete(journal);
+    }
+
+    private static boolean isFresh(long createdAt) {
+        long age = System.currentTimeMillis() - createdAt;
+        return age >= 0 && age < FALLBACK_MILLIS;
+    }
+
+    /** Keep evidence of prepared settings before removing launch markers or restoring package defaults. */
+    private void recoverStalePrepared(String reason) throws IOException {
+        writeRecoveryEvidence(reason);
+        LauncherFiles.rejectSymlinks(nextStart);
+        LauncherFiles.rejectSymlinks(journal);
+        backupFailed(optionsFile);
+        backupFailed(confFile);
+        quarantine(nextStart);
+        quarantine(journal);
+        Path defaults = Path.of(System.getProperty("orbis.runner.defaults", "/app0/defaults"));
+        restoreDefault(defaults.resolve("jvm-options.txt"), optionsFile);
+        restoreDefault(defaults.resolve("runner.conf"), confFile);
+    }
+
+    private static void backupFailed(Path source) throws IOException {
+        LauncherFiles.rejectSymlinks(source);
+        if (!Files.isRegularFile(source, LinkOption.NOFOLLOW_LINKS)) return;
+        for (int i = 0; i < 100; i++) {
+            Path backup = source.resolveSibling(source.getFileName() + ".failed" + (i == 0 ? "" : "-" + i));
+            if (Files.exists(backup, LinkOption.NOFOLLOW_LINKS)) continue;
+            Files.copy(source, backup);
+            return;
+        }
+        throw new IOException("Too many failed launch backups");
+    }
+
+    private static void quarantine(Path source) throws IOException {
+        LauncherFiles.rejectSymlinks(source);
+        if (!Files.exists(source, LinkOption.NOFOLLOW_LINKS)) return;
+        for (int i = 0; i < 100; i++) {
+            Path backup = source.resolveSibling(source.getFileName() + ".failed" + (i == 0 ? "" : "-" + i));
+            if (Files.exists(backup, LinkOption.NOFOLLOW_LINKS)) continue;
+            try { Files.move(source, backup); }
+            catch (java.nio.file.AtomicMoveNotSupportedException unsupported) { Files.move(source, backup); }
+            return;
+        }
+        throw new IOException("Too many quarantined launch markers");
+    }
+
+    private static void restoreDefault(Path source, Path target) throws IOException {
+        LauncherFiles.rejectSymlinks(source);
+        byte[] bytes = LauncherFiles.read(source, MAX_FILE_BYTES);
+        LauncherFiles.write(target, bytes, false);
+    }
+
+    private void writeRecoveryEvidence(String reason) {
+        try {
+            Path file = config == null ? journal.getParent().resolve("logs/startup-error")
+                    : config.home.resolve("logs/startup-error");
+            LauncherFiles.rejectSymlinks(file);
+            Files.createDirectories(file.getParent());
+            String line = "time=" + System.currentTimeMillis() + " recovery=" + reason + "\n";
+            Files.writeString(file, line, StandardCharsets.UTF_8, java.nio.file.StandardOpenOption.CREATE,
+                    java.nio.file.StandardOpenOption.APPEND);
+        } catch (IOException ignored) {
+            // Recovery evidence is best-effort; do not make safe restoration depend on a log volume.
+        }
     }
 
     private JsonObject readJournal() throws IOException {

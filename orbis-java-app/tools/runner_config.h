@@ -35,8 +35,9 @@ typedef struct RunnerConfig {
 } RunnerConfig;
 int runner_config_load(const char *path, RunnerConfig *config, char *error, size_t error_size);
 int runner_config_seed_defaults(const char *defaults, const char *root, char *error, size_t error_size);
-/* Repair installed state left by older packages/probes on a cold start. Returns the number of
- * repaired files; zero means nothing was changed. Pending launches are never repaired. */
+/* Repair installed state left by older packages/probes on a cold start. Valid launch/install
+ * transactions younger than 30 seconds are untouched. Stale, invalid, or explicitly failed
+ * transactions are quarantined and runner settings return to package defaults. */
 int runner_config_repair_installed(const char *defaults, const char *root, const char *launch_home,
                                    char *error, size_t error_size);
 int runner_config_installed(RunnerConfig *config, char *error, size_t error_size);

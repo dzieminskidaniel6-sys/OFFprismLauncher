@@ -8,4 +8,9 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: python3 -m unittest discover -s tools/tests -v
+      - name: Test installed runner recovery and startup
+        run: |
+          python3 orbis-java-app/tests/test_installed_runner.py
+          python3 orbis-java-app/tests/test_runner_config.py
+          python3 orbis-java-app/tests/test_runner_startup.py
       - run: ./orbis --help

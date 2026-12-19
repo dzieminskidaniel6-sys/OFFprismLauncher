@@ -115,18 +115,73 @@ with tempfile.TemporaryDirectory() as directory:
         assert (runner.parent / name).read_bytes() == payload, name
     assert (runner / 'downloads' / 'client.jar').read_bytes() == b'download\n'
 
-    runner, launcher = prepare_stale('repair-pending-next')
-    (launcher / 'next-start').write_bytes(b'pending\n')
-    assert api.runner_config_repair_installed(str(repair_defaults).encode(), str(runner).encode(),
-                                              str(launcher).encode(), error, len(error)) == 0, error.value
-    assert (runner / 'runner.conf').read_bytes() == stale_conf, 'a prepared game launch is untouched'
-    assert (runner / 'target.jar').exists(), 'a prepared game launch keeps its target JAR'
+    import json
+    import time
 
-    runner, launcher = prepare_stale('repair-pending-journal')
-    (launcher / 'launch-preparation.json').write_bytes(b'{}\n')
+    def write_launch_transaction(launcher, age_ms=0):
+        preparation = '12345678-1234-1234-1234-123456789abc'
+        request = {'schema_version': 1, 'instance_id': 'instance_1', 'account_id': 'offline_1',
+                   'created_at': int(time.time() * 1000) - age_ms, 'preparation_id': preparation}
+        encoded_request = json.dumps(request, separators=(',', ':')) + '\n'
+        (launcher / 'next-start').write_text(encoded_request)
+        journal = {'schema': 1, 'preparation_id': preparation, 'request': encoded_request,
+                   'options_original': 'A' * 20_000, 'options_prepared': '',
+                   'conf_original': '', 'conf_prepared': ''}
+        (launcher / 'launch-preparation.json').write_text(json.dumps(journal, separators=(',', ':')))
+
+    runner, launcher = prepare_stale('repair-pending-fresh')
+    write_launch_transaction(launcher, age_ms=5_000)
     assert api.runner_config_repair_installed(str(repair_defaults).encode(), str(runner).encode(),
                                               str(launcher).encode(), error, len(error)) == 0, error.value
-    assert (runner / 'runner.conf').read_bytes() == stale_conf, 'a recovery journal blocks repair'
+    assert (runner / 'runner.conf').read_bytes() == stale_conf, 'a fresh prepared game launch is untouched'
+    assert (launcher / 'next-start').exists() and (launcher / 'launch-preparation.json').exists()
+    assert (runner / 'target.jar').exists(), 'a fresh prepared game launch keeps its target JAR'
+
+    runner, launcher = prepare_stale('repair-installer-fresh')
+    install_intent = '12345678-1234-1234-1234-123456789abc'
+    (launcher / 'launch-preparation.json').write_text(json.dumps(
+        {'schema': 1, 'preparation_id': install_intent, 'request': 'installer'}, separators=(',', ':')))
+    (launcher / 'install-continuation.json').write_text(json.dumps(
+        {'schema': 2, 'intent': install_intent, 'createdAt': int(time.time() * 1000)}, separators=(',', ':')))
+    assert api.runner_config_repair_installed(str(repair_defaults).encode(), str(runner).encode(),
+                                              str(launcher).encode(), error, len(error)) == 0, error.value
+    assert (runner / 'runner.conf').read_bytes() == stale_conf, 'a fresh installer runtime switch is untouched'
+    assert (launcher / 'launch-preparation.json').exists() and (launcher / 'install-continuation.json').exists()
+
+    runner, launcher = prepare_stale('repair-pending-stale')
+    preserved = runner.parent / 'launcher'
+    for name in ('accounts', 'instances', 'downloads', 'licenses', 'saves'):
+        directory = preserved / name
+        directory.mkdir(parents=True, exist_ok=True)
+        (directory / 'sentinel').write_bytes((name + '-preserved').encode())
+    write_launch_transaction(launcher, age_ms=45_000)
+    assert api.runner_config_repair_installed(str(repair_defaults).encode(), str(runner).encode(),
+                                              str(launcher).encode(), error, len(error)) > 0, error.value
+    assert (runner / 'runner.conf').read_bytes() == default_conf, 'stale launch restores canonical runner defaults'
+    assert (runner / 'jvm-options.txt').read_bytes() == default_options
+    assert (runner / 'runner.conf.stale').read_bytes() == stale_conf, 'prepared runner.conf is backed up'
+    assert (runner / 'jvm-options.txt.stale').read_bytes() == stale_options, 'prepared JVM options are backed up'
+    assert not (launcher / 'next-start').exists() and not (launcher / 'launch-preparation.json').exists()
+    assert (launcher / 'next-start.stale').exists() and (launcher / 'launch-preparation.json.stale').exists()
+    assert (launcher / 'logs/startup-error').exists(), 'recovery writes credential-free startup evidence'
+    for name in ('accounts', 'instances', 'downloads', 'licenses', 'saves'):
+        assert (preserved / name / 'sentinel').read_bytes() == (name + '-preserved').encode(), name
+
+    runner, launcher = prepare_stale('repair-pending-invalid')
+    (launcher / 'next-start').write_text('{invalid')
+    (launcher / 'launch-preparation.json').write_text('{}')
+    assert api.runner_config_repair_installed(str(repair_defaults).encode(), str(runner).encode(),
+                                              str(launcher).encode(), error, len(error)) > 0, error.value
+    assert (runner / 'runner.conf').read_bytes() == default_conf, 'invalid transaction restores defaults'
+    assert (launcher / 'next-start.stale').exists() and (launcher / 'launch-preparation.json.stale').exists()
+
+    runner, launcher = prepare_stale('repair-native-failed')
+    write_launch_transaction(launcher, age_ms=2_000)
+    (runner / 'startup-error.txt').write_text('stage=jvm-options-file result=-1 time=0\\n')
+    assert api.runner_config_repair_installed(str(repair_defaults).encode(), str(runner).encode(),
+                                              str(launcher).encode(), error, len(error)) > 0, error.value
+    assert (runner / 'runner.conf').read_bytes() == default_conf, 'native startup failure recovers prepared state'
+    assert (runner / 'startup-error.txt').exists(), 'native failure evidence remains for the Java launcher'
 # The SDK libc's lstat (via fstatat) and link are ENOSYS stubs; first start then failed on the console.
 import re
 source = (ROOT / 'tools/runner_config.c').read_text()

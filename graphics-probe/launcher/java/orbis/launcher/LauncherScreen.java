@@ -205,8 +205,7 @@ class LauncherScreen {
                 } catch (RuntimeException | LinkageError | AssertionError failure) {
                     internalError(failure);
                 } catch (VirtualMachineError fatal) {
-                    System.err.println("launcher: fatal error");
-                    fatal.printStackTrace();
+                    Launcher.logFailure("launcher: fatal error", fatal);
                     throw fatal;
                 }
                 glfwSwapBuffers(window);
@@ -693,10 +692,9 @@ class LauncherScreen {
                 && galleryOpen < 0 && sharePreview == null;
     }
 
-    /** An unexpected error in a frame: logged with its stack (launcher.log) and shown, not fatal. */
+    /** An unexpected error in a frame: log stack locations, not exception messages, and keep the UI alive. */
     void internalError(Throwable failure) {
-        System.err.println("launcher: internal error on page " + page);
-        failure.printStackTrace();
+        Launcher.logFailure("launcher: internal error on page " + page, failure);
         busy = false;
         if (systemKeyboardOpen && !requestSystemKeyboardCancel()) {
             setStatus("Closing system keyboard after error...", ERROR);

@@ -28,6 +28,7 @@ public final class LauncherLogicTest {
         lwjglSelection();
         lwjglUpgrade();
         runtimeSelection();
+        launchRecovery();
         installedBootstrap();
         ownershipAndAssets();
         runtimeDownload();
@@ -415,6 +416,99 @@ public final class LauncherLogicTest {
     private static String sha256(byte[] data) {
         try { return java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(data)); }
         catch (java.security.NoSuchAlgorithmException impossible) { throw new IllegalStateException(impossible); }
+    }
+
+    private static void launchRecovery() throws IOException {
+        Path root = Files.createTempDirectory("launch-recovery");
+        Path defaults = Files.createDirectories(root.resolve("defaults"));
+        Path runner = Files.createDirectories(root.resolve("runner"));
+        Path home = Files.createDirectories(root.resolve("home"));
+        byte[] defaultConf = "java_home=/app0/runtimes/jdk17\ndebug=false\n".getBytes(StandardCharsets.UTF_8);
+        byte[] defaultOptions = "-Xmx1024m\n".getBytes(StandardCharsets.UTF_8);
+        Files.write(defaults.resolve("runner.conf"), defaultConf);
+        Files.write(defaults.resolve("jvm-options.txt"), defaultOptions);
+        String defaultsProperty = System.getProperty("orbis.runner.defaults");
+        System.setProperty("orbis.runner.defaults", defaults.toString());
+        try {
+            Path accounts = Files.writeString(home.resolve("accounts.json"), "account-preserved");
+            Path instances = Files.createDirectories(home.resolve("instances"));
+            Files.writeString(instances.resolve("instances.json"), "instance-preserved");
+            Path downloads = Files.createDirectories(home.resolve("cache/downloads"));
+            Files.writeString(downloads.resolve("modpack.zip"), "download-preserved");
+            Path licenses = Files.createDirectories(home.resolve("licenses"));
+            Files.writeString(licenses.resolve("verified.json"), "license-preserved");
+            Path saves = Files.createDirectories(home.resolve("instances/instance_1/saves"));
+            Files.writeString(saves.resolve("world.dat"), "save-preserved");
+            Path conf = Files.writeString(runner.resolve("runner.conf"), "prepared-launch-conf\n");
+            Path options = Files.writeString(runner.resolve("jvm-options.txt"), "prepared-launch-options\n");
+            LaunchRequest fresh = LaunchRequest.create("instance_1", "offline_1");
+            writeRecoveryJournal(home, fresh);
+            Files.writeString(home.resolve("next-start"), fresh.encode());
+            try {
+                LaunchPreparation.recoverAfterConfigFailure(home, runner);
+                throw new AssertionError("fresh launch state must not be changed");
+            } catch (IOException expected) {
+                check(expected.getMessage().contains("fresh launch transaction"), "fresh transaction remains pending");
+            }
+            check(Files.readString(conf).equals("prepared-launch-conf\n")
+                    && Files.readString(options).equals("prepared-launch-options\n"), "fresh runner files remain untouched");
+            check(Files.exists(home.resolve("next-start")) && Files.exists(home.resolve("launch-preparation.json")),
+                    "fresh markers remain untouched");
+
+            LaunchRequest stale = new LaunchRequest(LaunchRequest.SCHEMA, "instance_1", "offline_1",
+                    System.currentTimeMillis() - 45_000, "12345678-1234-1234-1234-123456789abc");
+            writeRecoveryJournal(home, stale);
+            Files.writeString(home.resolve("next-start"), stale.encode());
+            LaunchPreparation.recoverAfterConfigFailure(home, runner);
+            check(java.util.Arrays.equals(Files.readAllBytes(conf), defaultConf), "stale state restores canonical runner.conf");
+            check(java.util.Arrays.equals(Files.readAllBytes(options), defaultOptions), "stale state restores canonical JVM options");
+            check(Files.readString(runner.resolve("runner.conf.failed")).equals("prepared-launch-conf\n"),
+                    "prepared runner.conf is backed up before restore");
+            check(Files.readString(runner.resolve("jvm-options.txt.failed")).equals("prepared-launch-options\n"),
+                    "prepared options are backed up before restore");
+            check(Files.exists(home.resolve("next-start.failed"))
+                    && Files.exists(home.resolve("launch-preparation.json.failed")), "stale markers are quarantined");
+            String evidence = Files.readString(home.resolve("logs/startup-error"));
+            check(evidence.contains("expired-launch-request") && evidence.endsWith("\n")
+                    && !evidence.contains("\\n"), "recovery writes credential-free diagnostic evidence");
+            check(Files.readString(accounts).equals("account-preserved")
+                    && Files.readString(instances.resolve("instances.json")).equals("instance-preserved")
+                    && Files.readString(downloads.resolve("modpack.zip")).equals("download-preserved")
+                    && Files.readString(licenses.resolve("verified.json")).equals("license-preserved")
+                    && Files.readString(saves.resolve("world.dat")).equals("save-preserved"),
+                    "launch recovery never removes accounts, instances, downloads, licenses, or saves");
+            java.io.PrintStream previousError = System.err;
+            java.io.ByteArrayOutputStream captured = new java.io.ByteArrayOutputStream();
+            try {
+                System.setErr(new java.io.PrintStream(captured, true, StandardCharsets.UTF_8));
+                Launcher.logFailure("test failure", new IOException("access_token=secret-value"));
+            } finally { System.setErr(previousError); }
+            check(!captured.toString(StandardCharsets.UTF_8).contains("secret-value"),
+                    "diagnostic stack logging never emits exception messages or credentials");
+
+            Path invalidHome = Files.createDirectories(root.resolve("invalid/home"));
+            Path invalidRunner = Files.createDirectories(root.resolve("invalid/runner"));
+            Files.writeString(invalidRunner.resolve("runner.conf"), "prepared-invalid-conf\n");
+            Files.writeString(invalidRunner.resolve("jvm-options.txt"), "prepared-invalid-options\n");
+            Files.writeString(invalidHome.resolve("launch-preparation.json"),
+                    "{\"schema\":1,\"request\":[]}");
+            LaunchPreparation.recoverAfterConfigFailure(invalidHome, invalidRunner);
+            check(Files.exists(invalidHome.resolve("launch-preparation.json.failed"))
+                    && java.util.Arrays.equals(Files.readAllBytes(invalidRunner.resolve("runner.conf")), defaultConf)
+                    && java.util.Arrays.equals(Files.readAllBytes(invalidRunner.resolve("jvm-options.txt")), defaultOptions),
+                    "malformed journal fields are quarantined and restore defaults");
+        } finally {
+            if (defaultsProperty == null) System.clearProperty("orbis.runner.defaults");
+            else System.setProperty("orbis.runner.defaults", defaultsProperty);
+        }
+    }
+
+    private static void writeRecoveryJournal(Path home, LaunchRequest request) throws IOException {
+        com.google.gson.JsonObject journal = new com.google.gson.JsonObject();
+        journal.addProperty("schema", 1);
+        journal.addProperty("preparation_id", request.preparationId());
+        journal.addProperty("request", request.encode());
+        Files.writeString(home.resolve("launch-preparation.json"), journal.toString());
     }
 
     private static void installedBootstrap() throws IOException {

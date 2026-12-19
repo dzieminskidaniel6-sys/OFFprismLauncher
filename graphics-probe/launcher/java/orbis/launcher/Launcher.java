@@ -18,9 +18,14 @@ public final class Launcher {
 
     public static void main(String[] args) throws Throwable {
         LauncherConfig config;
+        Path launcherHome = Path.of(System.getProperty("orbis.launcher.home", "/data/orbis-jdk/launcher"));
+        Path runnerRoot = Path.of(System.getProperty("orbis.runner.root", "/data/orbis-jdk/runner"));
         try {
-            InstallContinuation.recover(Path.of(System.getProperty("orbis.launcher.home","/data/orbis-jdk/launcher")),
-                    Path.of(System.getProperty("orbis.runner.root","/data/orbis-jdk/runner")));
+            Path startupError = runnerRoot.resolve("startup-error.txt");
+            LauncherFiles.rejectSymlinks(startupError);
+            if (Files.isRegularFile(startupError, java.nio.file.LinkOption.NOFOLLOW_LINKS))
+                LaunchPreparation.recoverAfterNativeStartupFailure(launcherHome, runnerRoot);
+            InstallContinuation.recover(launcherHome, runnerRoot);
             config = LauncherConfig.load();
         }
         catch (java.io.IOException | RuntimeException failure) {
@@ -29,6 +34,7 @@ public final class Launcher {
                         Path.of(System.getProperty("orbis.launcher.home", "/data/orbis-jdk/launcher")),
                         Path.of(System.getProperty("orbis.runner.root", "/data/orbis-jdk/runner")));
             } catch (java.io.IOException recovery) { failure.addSuppressed(recovery); }
+            writeFailureEvidence(launcherHome, "configuration-startup", failure);
             throw failure;
         }
         keepLog(config.home.resolve("launcher.log"));
@@ -85,11 +91,10 @@ public final class Launcher {
         } catch (Throwable failed) {
             try { new LaunchPreparation(config).rollback(); }
             catch (java.io.IOException recovery) { System.err.println("launcher: runner settings need recovery"); }
-            // Authentication errors are sanitized by its backend. Never print arguments or tokens.
+            // Throwable messages can echo credentials or provider responses; log only types and frames.
+            writeFailureEvidence(config.home, LaunchStage.last(), failed);
             notice = "Cannot start at " + LaunchStage.last() + ": " + failed.getMessage();
-            System.err.println("launcher: launch failed at stage " + LaunchStage.last());
-            // The full cause goes only to launcher.log, which is the diagnostic artifact players share.
-            failed.printStackTrace();
+            logFailure("launcher: launch failed at stage " + LaunchStage.last(), failed);
         }
         LauncherScreen screen = new LauncherScreen(config);
         if (notice != null) screen.showLaunchError(notice);
@@ -111,6 +116,34 @@ public final class Launcher {
             System.out.println("launcher: started " + java.time.Instant.now());
         } catch (java.io.IOException unavailable) {
             System.err.println("launcher: no launcher.log: " + unavailable);
+        }
+    }
+
+    /** Log stack locations without exception messages, which may contain credentials or response bodies. */
+    static void logFailure(String summary, Throwable failure) {
+        System.err.println(summary + " (" + failure.getClass().getName() + ")");
+        int causes = 0;
+        for (Throwable cause = failure; cause != null && causes++ < 8; cause = cause.getCause()) {
+            for (StackTraceElement frame : cause.getStackTrace())
+                System.err.println("  at " + frame.getClassName() + "." + frame.getMethodName()
+                        + "(" + frame.getFileName() + ":" + frame.getLineNumber() + ")");
+        }
+    }
+
+    /** A credential-free summary for failures that reached Java. */
+    private static void writeFailureEvidence(Path home, String stage, Throwable failure) {
+        try {
+            Path file = home.resolve("logs/startup-error");
+            LauncherFiles.rejectSymlinks(file);
+            Files.createDirectories(file.getParent());
+            String safeStage = stage == null ? "unknown" : stage.replaceAll("[^A-Za-z0-9_.-]", "_");
+            String kind = failure == null ? "unknown" : failure.getClass().getSimpleName()
+                    .replaceAll("[^A-Za-z0-9_$]", "_");
+            Files.writeString(file, "time=" + System.currentTimeMillis() + " stage=" + safeStage
+                    + " failure=" + kind + "\n", StandardCharsets.UTF_8,
+                    java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.APPEND);
+        } catch (java.io.IOException ignored) {
+            // Startup diagnostics must never prevent recovery or the UI from opening.
         }
     }
 
