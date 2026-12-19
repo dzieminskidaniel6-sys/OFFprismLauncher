@@ -16,10 +16,14 @@ GSON = ROOT / 'build/downloads/runner-jars/gson-2.8.9.jar'
 
 
 def main():
-    # Native Linux LWJGL classifiers are not needed for host-only Java compilation;
-    # omitting absent optional jars prevents javac -Xlint:path warnings under -Werror.
-    classpath = ':'.join(str(JARS / name) for name in (
-        'lwjgl-3.2.2.jar', 'lwjgl-opengl-3.2.2.jar', 'lwjgl-glfw-3.2.2.jar')) + f':{GSON}'
+    # LWJGL native classifiers are required only at runtime for the host logic test.
+    # Keep javac warning-free by adding each existing native jar rather than guessing a missing path.
+    base_names = ('lwjgl-3.2.2.jar', 'lwjgl-opengl-3.2.2.jar', 'lwjgl-glfw-3.2.2.jar')
+    native_names = ('lwjgl-3.2.2-natives-linux.jar',)
+    classpath_entries = [JARS / name for name in base_names]
+    classpath_entries.extend(JARS / name for name in native_names if (JARS / name).exists())
+    classpath_entries.append(GSON)
+    classpath = ':'.join(map(str, classpath_entries))
     classpath += ''.join(':' + str(path) for path in launcher_deps.jars())
     native_runner = ROOT.parent / 'orbis-java-app/src/runner/lwjgl'
     sources = sorted((ROOT / 'launcher/java').rglob('*.java')) + sorted((ROOT / 'tests/launcher').rglob('*.java'))
