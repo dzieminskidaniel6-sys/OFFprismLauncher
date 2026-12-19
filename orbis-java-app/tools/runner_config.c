@@ -7,7 +7,6 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
-#include <sys/time.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -382,10 +381,10 @@ static int fresh_launch_transaction(const char *launch_home, const char *next_pa
     char request[4096], journal_text[16384], journal_request[4096], request_id[80], journal_id[80];
     char continuation_path[1100], continuation[32768], continuation_intent[80];
     size_t length = 0;
-    struct timeval current_time;
+    time_t current_time = time(NULL);
     long long created = 0, schema = 0, now;
-    if (gettimeofday(&current_time, NULL) < 0) return 0;
-    now = (long long)current_time.tv_sec * 1000 + current_time.tv_usec / 1000;
+    if (current_time == (time_t)-1) return 0;
+    now = (long long)current_time * 1000;
     if (!journal) return 0;
     int read_result = read_prefix(journal_path, journal_text, sizeof(journal_text));
     if (read_result != 1 || json_number(journal_text, "schema", &schema) < 0 || schema != 1 ||
