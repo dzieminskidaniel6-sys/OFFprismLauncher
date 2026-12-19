@@ -16,8 +16,10 @@ GSON = ROOT / 'build/downloads/runner-jars/gson-2.8.9.jar'
 
 
 def main():
+    # Native Linux LWJGL classifiers are not needed for host-only Java compilation;
+    # omitting absent optional jars prevents javac -Xlint:path warnings under -Werror.
     classpath = ':'.join(str(JARS / name) for name in (
-        'lwjgl-3.2.2.jar', 'lwjgl-opengl-3.2.2.jar', 'lwjgl-glfw-3.2.2.jar', 'lwjgl-3.2.2-natives-linux.jar')) + f':{GSON}'
+        'lwjgl-3.2.2.jar', 'lwjgl-opengl-3.2.2.jar', 'lwjgl-glfw-3.2.2.jar')) + f':{GSON}'
     classpath += ''.join(':' + str(path) for path in launcher_deps.jars())
     sources = sorted((ROOT / 'launcher/java').rglob('*.java')) + sorted((ROOT / 'tests/launcher').rglob('*.java'))
     # The launcher JAR embeds the compatibility mod; Play extracts it from the class path.
