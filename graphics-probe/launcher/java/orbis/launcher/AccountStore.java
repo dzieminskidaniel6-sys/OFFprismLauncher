@@ -247,23 +247,43 @@ final class AccountStore {
                         } catch (IOException ignored) { /* Loading may continue; saving will refresh metadata. */ }
                     } else throw new IOException("Unsupported account schema");
                 }
-                defaultId = object.get("defaultId").getAsString();
-                JsonArray entries = object.getAsJsonArray("accounts");
-                for (JsonElement element : entries) {
-                    JsonObject entry = element.getAsJsonObject();
-                    String id = entry.get("id").getAsString();
-                    String kind = entry.get("kind").getAsString();
-                    String name = validUsername(entry.get("username").getAsString());
-                    String uuid = entry.get("uuid").getAsString();
-                    if (OFFLINE_ID.equals(id) && "offline".equals(kind)) continue;
-                    else if ("offline".equals(kind) && uuid.equals(offlineUuid(name)) && id.equals("offline-" + uuid))
-                        accounts.add(new Account(id, kind, name, uuid));
-                    else if ("elyby".equals(kind) && id.equals("elyby-" + compactUuid(uuid)))
-                        accounts.add(new Account(id, kind, name, compactUuid(uuid)));
-                    else throw new IOException("Invalid saved account");
+                defaultId = object.has("defaultId") && object.get("defaultId").isJsonPrimitive()
+                        ? object.get("defaultId").getAsString() : "";
+                JsonArray entries = object.has("accounts") && object.get("accounts").isJsonArray()
+                        ? object.getAsJsonArray("accounts") : new JsonArray();
+                boolean invalidEntry = false;
+                boolean backedUpOriginal = schema == SCHEMA;
+                if (schema == SCHEMA && entries.size() > 0) {
+                    // The original 01.08 path could hold malformed entries. Preserve the file once
+                    // before any entry is skipped or metadata is rewritten.
+                    try {
+                        Path backup = metadata.resolveSibling("accounts.json.invalid-entry-recovery");
+                        if (!Files.exists(backup, LinkOption.NOFOLLOW_LINKS))
+                            LauncherFiles.write(backup, LauncherFiles.read(metadata, MAX_METADATA), false);
+                        backedUpOriginal = true;
+                    } catch (IOException ignored) { backedUpOriginal = false; }
                 }
-                if (accounts.stream().map(Account::id).distinct().count() != accounts.size())
-                    throw new IOException("Invalid saved account list");
+                for (JsonElement element : entries) {
+                    try {
+                        JsonObject entry = element.getAsJsonObject();
+                        if (!entry.has("id") || !entry.has("kind") || !entry.has("username") || !entry.has("uuid"))
+                            throw new IllegalArgumentException();
+                        String id = entry.get("id").getAsString();
+                        String kind = entry.get("kind").getAsString();
+                        String name = validUsername(entry.get("username").getAsString());
+                        String uuid = entry.get("uuid").getAsString();
+                        if (OFFLINE_ID.equals(id) && "offline".equals(kind)) continue;
+                        else if ("offline".equals(kind) && uuid.equals(offlineUuid(name)) && id.equals("offline-" + uuid))
+                            accounts.add(new Account(id, kind, name, uuid));
+                        else if ("elyby".equals(kind) && id.equals("elyby-" + compactUuid(uuid)))
+                            accounts.add(new Account(id, kind, name, compactUuid(uuid)));
+                        else invalidEntry = true;
+                    } catch (RuntimeException | IOException invalid) { invalidEntry = true; }
+                }
+                if (accounts.stream().map(Account::id).distinct().count() != accounts.size()) {
+                    accounts.clear();
+                    invalidEntry = true;
+                }
                 if (!hasOwnedMinecraft()) accounts.removeIf(account -> "offline".equals(account.kind()));
                 if (get(defaultId) == null) defaultId = accounts.isEmpty() ? "" : accounts.get(0).id();
                 save();

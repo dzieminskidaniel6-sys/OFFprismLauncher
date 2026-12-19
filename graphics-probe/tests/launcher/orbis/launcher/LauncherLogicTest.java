@@ -615,6 +615,19 @@ public final class LauncherLogicTest {
         check(Files.exists(migratedMetadata.resolveSibling("accounts.json.unsupported-schema-99")),
                 "unsupported account metadata is backed up before migration");
 
+        // One malformed entry must not make the entire account store unavailable.
+        AccountStore invalid = new AccountStore(root.resolve("invalid-account-home"), Files.createDirectories(root.resolve("invalid-account-runner")));
+        invalid.putElyBy("abcdefabcdefabcdefabcdefabcdefab", "RecoveredOwner", "access-token", "client-token");
+        Path invalidMetadata = root.resolve("invalid-account-home/accounts/accounts.json");
+        com.google.gson.JsonObject corrupt = com.google.gson.JsonParser.parseString(Files.readString(invalidMetadata)).getAsJsonObject();
+        corrupt.getAsJsonArray("accounts").add(new com.google.gson.JsonObject());
+        Files.writeString(invalidMetadata, corrupt.toString());
+        AccountStore reopenedInvalid = new AccountStore(root.resolve("invalid-account-home"), root.resolve("invalid-account-runner"));
+        check(reopenedInvalid.list().size() == 1 && reopenedInvalid.defaultAccount().username().equals("RecoveredOwner"),
+                "malformed metadata entries are skipped while the valid Ely.by account remains usable");
+        check(Files.exists(invalidMetadata.resolveSibling("accounts.json.invalid-entry-recovery")),
+                "malformed account metadata is backed up before repair");
+
         InstanceStore.Instance instance = new InstanceStore.Instance("i", "I", root.resolve("game"), root.resolve("x.json"),
                 "", 1024, 0, false);
         String[] configured = {"--assetsDir", "/elsewhere", "--width", "854"};
