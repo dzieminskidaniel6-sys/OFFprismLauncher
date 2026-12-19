@@ -242,7 +242,7 @@ final class AccountStore {
                         try {
                             Path backup = metadata.resolveSibling("accounts.json.unsupported-schema-" + schema);
                             if (!Files.exists(backup, LinkOption.NOFOLLOW_LINKS))
-                                Files.write(metadata.resolveSibling("accounts.json.unsupported-schema-" + schema),
+                                LauncherFiles.write(metadata.resolveSibling("accounts.json.unsupported-schema-" + schema),
                                         LauncherFiles.read(metadata, MAX_METADATA), false);
                         } catch (IOException ignored) { /* Loading may continue; saving will refresh metadata. */ }
                     } else throw new IOException("Unsupported account schema");
