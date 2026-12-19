@@ -42,6 +42,13 @@ int runner_config_seed_defaults(const char *defaults, const char *root, char *er
         snprintf(temporary, sizeof(temporary), "%s.seed-XXXXXX", target);
         int out = mkstemp(temporary);
         if (out < 0) return fail(error, size, "cannot initialize %s: %s", target, strerror(errno));
+        // mkstemp is owner-only; installed settings must remain visible and replaceable over FTP.
+        if (fchmod(out, 0666) < 0) {
+            int saved = errno;
+            close(out);
+            unlink(temporary);
+            return fail(error, size, "cannot set permissions on %s: %s", target, strerror(saved));
+        }
         int in = open(source, O_RDONLY), saved_errno = 0;
         if (in < 0) saved_errno = errno;
         while (!saved_errno) {
@@ -72,6 +79,236 @@ int runner_config_seed_defaults(const char *defaults, const char *root, char *er
         }
     }
     return 0;
+}
+
+/* Cold-start repair of installed state. Earlier packages and graphics probes left runner JARs,
+ * metadata and main-class overrides in /data/orbis-jdk/runner. The installed app keeps that writable
+ * tree, so those overrides survived updates and could start an old target before the new launcher
+ * loaded. A pending launch transaction is the only time those fields are intentional. */
+static int file_present(const char *path) {
+    int fd = open(path, O_RDONLY);
+    if (fd >= 0) { close(fd); return 1; }
+    if (errno == ENOENT) return 0;
+    return -1;
+}
+
+static int read_file(const char *path, char *buffer, size_t capacity, size_t *length,
+                     char *error, size_t size) {
+    int fd = open(path, O_RDONLY);
+    if (fd < 0) {
+        if (errno == ENOENT) return 0;
+        return fail(error, size, "cannot inspect %s: %s", path, strerror(errno));
+    }
+    size_t used = 0;
+    for (;;) {
+        if (used + 1 >= capacity) { close(fd); return fail(error, size, "%s is too large to repair", path); }
+        ssize_t count = read(fd, buffer + used, capacity - used - 1);
+        if (count < 0) {
+            if (errno == EINTR) continue;
+            int saved = errno; close(fd);
+            return fail(error, size, "cannot read %s: %s", path, strerror(saved));
+        }
+        if (!count) break;
+        used += (size_t)count;
+    }
+    if (close(fd) < 0) return fail(error, size, "cannot close %s: %s", path, strerror(errno));
+    buffer[used] = 0;
+    *length = used;
+    return 1;
+}
+
+static int write_repaired(const char *target, const char *data, size_t length,
+                          char *error, size_t size) {
+    char temporary[1100];
+    if (snprintf(temporary, sizeof(temporary), "%s.repair-XXXXXX", target) >= (int)sizeof(temporary))
+        return fail(error, size, "repair path too long for %s", target);
+    int out = mkstemp(temporary);
+    if (out < 0) return fail(error, size, "cannot prepare repair for %s: %s", target, strerror(errno));
+    if (fchmod(out, 0666) < 0) {
+        int saved = errno; close(out); unlink(temporary);
+        return fail(error, size, "cannot set permissions on %s: %s", target, strerror(saved));
+    }
+    size_t written = 0;
+    while (written < length) {
+        ssize_t result = write(out, data + written, length - written);
+        if (result < 0 && errno == EINTR) continue;
+        if (result <= 0) {
+            int saved = result < 0 ? errno : EIO;
+            close(out); unlink(temporary);
+            return fail(error, size, "cannot write repair for %s: %s", target, strerror(saved));
+        }
+        written += (size_t)result;
+    }
+    if (fsync(out) < 0 || close(out) < 0) {
+        int saved = errno; unlink(temporary);
+        return fail(error, size, "cannot finish repair for %s: %s", target, strerror(saved));
+    }
+    if (rename(temporary, target) < 0) {
+        int saved = errno; unlink(temporary);
+        return fail(error, size, "cannot publish repair for %s: %s", target, strerror(saved));
+    }
+    return 0;
+}
+
+static int move_aside(const char *path, char *error, size_t size) {
+    int present = file_present(path);
+    if (present <= 0) return present;
+    char backup[1100];
+    for (unsigned i = 0; ; ++i) {
+        int written = i ? snprintf(backup, sizeof(backup), "%s.stale-%u", path, i)
+                        : snprintf(backup, sizeof(backup), "%s.stale", path);
+        if (written < 0 || (size_t)written >= sizeof(backup))
+            return fail(error, size, "backup path too long for %s", path);
+        int occupied = file_present(backup);
+        if (occupied < 0) return fail(error, size, "cannot inspect backup %s", backup);
+        if (!occupied) break;
+        if (i == 99) return fail(error, size, "too many stale backups for %s", path);
+    }
+    // Old probe files can be read-only from FTP; make the rename possible when the app owns them.
+    (void)chmod(path, 0666);
+    if (rename(path, backup) < 0)
+        return fail(error, size, "cannot preserve %s: %s", path, strerror(errno));
+    return 1;
+}
+
+static void trim_range(const char **first, const char **last) {
+    while (*first < *last && (**first == ' ' || **first == '\t' || **first == '\r')) ++*first;
+    while (*last > *first && ((*last)[-1] == ' ' || (*last)[-1] == '\t' || (*last)[-1] == '\r')) --*last;
+}
+
+static int trimmed_equal(const char *first, const char *last, const char *expected) {
+    size_t length = strlen(expected);
+    return (size_t)(last - first) == length && !strncmp(first, expected, length);
+}
+
+static int installed_java_home(const char *first, const char *last) {
+    if (trimmed_equal(first, last, "/app0/runtimes/jdk17") ||
+        trimmed_equal(first, last, RUNNER_DOWNLOADED_RUNTIMES "/jdk21") ||
+        trimmed_equal(first, last, RUNNER_DOWNLOADED_RUNTIMES "/jdk25")) return 1;
+    /* Earlier portable paths are migrated in memory by runner_config_installed. */
+    return trimmed_equal(first, last, "/data/orbis-jdk/jdk17") ||
+           trimmed_equal(first, last, "/data/orbis-jdk/jdk21") ||
+           trimmed_equal(first, last, "/data/orbis-jdk/jdk25") ||
+           trimmed_equal(first, last, "/data/orbis-jdk/jdk");
+}
+
+static int repair_conf(const char *root, char *error, size_t size) {
+    char path[1024], source[8192], result[8192];
+    if (snprintf(path, sizeof(path), "%s/runner.conf", root) >= (int)sizeof(path))
+        return fail(error, size, "runner configuration path too long");
+    size_t length = 0;
+    int present = read_file(path, source, sizeof(source), &length, error, size);
+    if (present <= 0) return present;
+    size_t used = 0;
+    int changed = 0;
+    for (char *cursor = source; cursor < source + length; ) {
+        char *end = strchr(cursor, '\n');
+        if (!end) end = source + length;
+        char *next = end < source + length ? end + 1 : end;
+        const char *first = cursor, *last = end;
+        trim_range(&first, &last);
+        const char *replacement = NULL;
+        if (last - first >= 10 && !strncmp(first, "java_home=", 10)) {
+            const char *value = first + 10;
+            trim_range(&value, &last);
+            if (!installed_java_home(value, last)) replacement = "/app0/runtimes/jdk17";
+        } else if (last - first >= 4 && !strncmp(first, "jar=", 4)) {
+            const char *value = first + 4;
+            trim_range(&value, &last);
+            if (!trimmed_equal(value, last, RUNNER_LAUNCHER_JAR)) replacement = RUNNER_LAUNCHER_JAR;
+        } else if (last - first >= 17 && !strncmp(first, "version_metadata=", 17)) {
+            const char *value = first + 17;
+            trim_range(&value, &last);
+            if (!trimmed_equal(value, last, "/app0/manifests/launcher.json"))
+                replacement = "/app0/manifests/launcher.json";
+        } else if (last - first >= 16 && !strncmp(first, "graphics_bundle=", 16)) {
+            const char *value = first + 16;
+            trim_range(&value, &last);
+            if (!trimmed_equal(value, last, RUNNER_GRAPHICS_BUNDLE)) replacement = RUNNER_GRAPHICS_BUNDLE;
+        } else if (last - first >= 15 && !strncmp(first, "desktop_bundle=", 15)) {
+            const char *value = first + 15;
+            trim_range(&value, &last);
+            if (!trimmed_equal(value, last, RUNNER_DESKTOP_BUNDLE)) replacement = RUNNER_DESKTOP_BUNDLE;
+        }
+        size_t line_length = (size_t)(next - cursor);
+        if (replacement) {
+            size_t key_length = strcspn(cursor, "=") + 1;
+            if (key_length + strlen(replacement) + 2 >= sizeof(result) - used)
+                return fail(error, size, "repaired configuration is too long");
+            memcpy(result + used, cursor, key_length); used += key_length;
+            used += (size_t)snprintf(result + used, sizeof(result) - used, "%s", replacement);
+            result[used++] = '\n';
+            changed = 1;
+        } else {
+            if (used + line_length >= sizeof(result))
+                return fail(error, size, "repaired configuration is too long");
+            memcpy(result + used, cursor, line_length); used += line_length;
+        }
+        cursor = next;
+    }
+    if (!changed) return 0;
+    int moved = move_aside(path, error, size);
+    if (moved < 0) return moved;
+    int written = write_repaired(path, result, used, error, size);
+    return written < 0 ? written : 1;
+}
+
+static int repair_options(const char *defaults, const char *root, char *error, size_t size) {
+    char path[1024], source[RUNNER_VM_OPTION_CAPACITY + 4096], fallback[RUNNER_VM_OPTION_CAPACITY + 4096];
+    if (snprintf(path, sizeof(path), "%s/jvm-options.txt", root) >= (int)sizeof(path))
+        return fail(error, size, "JVM options path too long");
+    size_t length = 0;
+    int present = read_file(path, source, sizeof(source), &length, error, size);
+    if (present <= 0) return present;
+    int bad = 0;
+    for (char *cursor = source; cursor < source + length; ) {
+        char *end = strchr(cursor, '\n');
+        if (!end) end = source + length;
+        char saved = *end; *end = 0;
+        const char *first = cursor, *last = end;
+        trim_range(&first, &last);
+        if (last > first && *first != '#' && runner_option_reserved(first)) bad = 1;
+        *end = saved;
+        cursor = end < source + length ? end + 1 : end;
+    }
+    if (!bad) return 0;
+    char default_path[1024];
+    if (snprintf(default_path, sizeof(default_path), "%s/jvm-options.txt", defaults) >= (int)sizeof(default_path))
+        return fail(error, size, "default JVM options path too long");
+    size_t fallback_length = 0;
+    int available = read_file(default_path, fallback, sizeof(fallback), &fallback_length, error, size);
+    if (available <= 0) return available ? available : fail(error, size, "default JVM options are missing");
+    int moved = move_aside(path, error, size);
+    if (moved < 0) return moved;
+    int written = write_repaired(path, fallback, fallback_length, error, size);
+    return written < 0 ? written : 1;
+}
+
+int runner_config_repair_installed(const char *defaults, const char *root, const char *launch_home,
+                                   char *error, size_t size) {
+    char next_path[1100], journal_path[1100];
+    if (snprintf(next_path, sizeof(next_path), "%s/%s", launch_home, RUNNER_LAUNCH_NEXT) >= (int)sizeof(next_path) ||
+        snprintf(journal_path, sizeof(journal_path), "%s/%s", launch_home, RUNNER_LAUNCH_JOURNAL) >= (int)sizeof(journal_path))
+        return fail(error, size, "launch transaction path too long");
+    int next = file_present(next_path), journal = file_present(journal_path);
+    if (next < 0 || journal < 0) return fail(error, size, "cannot inspect launch transaction");
+    if (next || journal) return 0;
+    int changed = 0, result = repair_conf(root, error, size);
+    if (result < 0) return result;
+    changed += result;
+    result = repair_options(defaults, root, error, size);
+    if (result < 0) return result;
+    changed += result;
+    const char *stale[] = {"main-class.txt", "app-args.txt", "target.jar", "version.json"};
+    for (unsigned i = 0; i < sizeof(stale)/sizeof(stale[0]); ++i) {
+        char path[1024];
+        if (snprintf(path, sizeof(path), "%s/%s", root, stale[i]) >= (int)sizeof(path))
+            return fail(error, size, "stale state path too long");
+        result = move_aside(path, error, size);
+        if (result < 0) return result;
+        changed += result;
+    }
+    return changed;
 }
 
 /* The package carries JDK 17 and, once, the bundles every runtime uses; the launcher downloads JDK 21

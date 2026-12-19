@@ -80,8 +80,21 @@ Test games requiring JDK 17, 21 and 25, the working OpenGL and Vulkan profiles,
 and return to the launcher after each game exits.
 
 Existing installations preserve `runner.conf`, `jvm-options.txt`, `main-class.txt`
-and `app-args.txt`. Before testing the new installed bootstrap, back these files
-up and compare settings against `/app0/defaults`; old external JAR/metadata
-paths and temporary probe JVM options must be removed or updated deliberately.
-Known legacy JDK home paths map to the installed JDK, including trailing slashes.
-Do not delete the old exports or recovery bundles until console acceptance.
+and `app-args.txt`. Known legacy JDK home paths map to the installed JDK,
+including trailing slashes. Do not delete the old exports or recovery bundles
+until console acceptance.
+
+To upgrade without uninstalling, install version `01.07` over `01.06` or an
+earlier release. The package identity/content ID is unchanged and the version is
+higher, so the console treats it as an update. On the first cold start the
+native runner detects that no `next-start` or `launch-preparation.json`
+transaction is pending, then repairs stale installed state left by earlier
+packages and manual probes: `main-class.txt`, `app-args.txt`, `target.jar` and
+`version.json` are renamed to `.stale`; reserved JVM options and installed
+launcher JAR/metadata/bundle values are restored from `/app0/defaults`; settings
+are made writable; and every overwritten file is preserved first. A prepared
+game launch is never repaired because those overrides are intentional there.
+Accounts, instances, downloads, license records and game saves are never
+deleted by this repair. The owner's CUH-1216B black screen was resolved by
+manually deleting these stale files, which is the behavior this repair
+automates.

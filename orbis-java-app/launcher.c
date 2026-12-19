@@ -1044,8 +1044,13 @@ int main(int argc, char **argv) {
     setvbuf(stdout, NULL, _IONBF, 0);
     orbis_log_open();
     char configuration_error[1024];
-    int configuration_result = runner_config_seed_defaults("/app0/defaults", RUNNER_ROOT,
+    int repair_result = runner_config_repair_installed("/app0/defaults", RUNNER_ROOT, RUNNER_LAUNCH_HOME,
         configuration_error, sizeof(configuration_error));
+    if (repair_result > 0)
+        orbis_log_line("INFO", "launcher", "repaired %d stale installed runner files", repair_result);
+    int configuration_result = repair_result < 0 ? repair_result :
+        runner_config_seed_defaults("/app0/defaults", RUNNER_ROOT,
+            configuration_error, sizeof(configuration_error));
     if (!configuration_result)
         configuration_result = runner_config_load(RUNNER_CONFIG_PATH, &runner_config,
             configuration_error, sizeof(configuration_error));

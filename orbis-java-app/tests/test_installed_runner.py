@@ -22,6 +22,8 @@ with tempfile.TemporaryDirectory() as directory:
     api = ctypes.CDLL(str(library))
     error = ctypes.create_string_buffer(1024)
     api.runner_config_seed_defaults.argtypes = [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_char_p, ctypes.c_size_t]
+    api.runner_config_repair_installed.argtypes = [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_char_p,
+                                                   ctypes.c_char_p, ctypes.c_size_t]
     defaults, writable = tmp / 'defaults', tmp / 'data/runner'
     defaults.mkdir()
     (defaults / 'runner.conf').write_bytes(b'display=gpu\n')
@@ -57,8 +59,81 @@ with tempfile.TemporaryDirectory() as directory:
     assert api.runner_config_installed(ctypes.byref(config), error, len(error)) < 0
     config.java_home = b'/unknown/runtime'
     assert api.runner_config_installed(ctypes.byref(config), error, len(error)) < 0
+
+    # A cold start repairs stale probe/game state but never user data or a pending launch.
+    repair_defaults = tmp / 'repair-defaults'
+    repair_defaults.mkdir()
+    default_conf = (b'java_home=/app0/runtimes/jdk17\n'
+                    b'jar=/app0/orbis/graphics/lib/orbis-launcher.jar\n'
+                    b'version_metadata=/app0/manifests/launcher.json\n'
+                    b'display=gpu\n')
+    default_options = b'-Xmx1024m\n-Dorbis.graphics.arenaMib=1536\n'
+    (repair_defaults / 'runner.conf').write_bytes(default_conf)
+    (repair_defaults / 'jvm-options.txt').write_bytes(default_options)
+    stale_conf = (b'java_home=/data/orbis-jdk/runtimes/jdk18\n'
+                  b'jar=/data/orbis-jdk/runner/target.jar\n'
+                  b'version_metadata=/data/orbis-jdk/runner/version.json\n'
+                  b'graphics_bundle=/data/orbis-jdk/graphics\n'
+                  b'display=gpu\n')
+    stale_options = b'-Djava.home=/data/orbis-jdk/runtimes/jdk18\n-Xmx1024m\n'
+
+    def prepare_stale(home_name):
+        runner = tmp / home_name / 'runner'
+        launcher = tmp / home_name / 'launcher'
+        runner.mkdir(parents=True)
+        launcher.mkdir()
+        for name in ('runner.conf', 'jvm-options.txt', 'main-class.txt', 'app-args.txt',
+                     'target.jar', 'version.json'):
+            (runner / name).write_bytes(stale_conf if name == 'runner.conf' else
+                                        stale_options if name == 'jvm-options.txt' else b'stale\n')
+        return runner, launcher
+
+    runner, launcher = prepare_stale('repair-cold')
+    for name, payload in (('accounts.json', b'elyby account\n'),
+                          ('instances.json', b'instance\n'),
+                          ('licenses.json', b'verified license\n')):
+        (runner.parent / name).write_bytes(payload)
+    (runner / 'downloads').mkdir()
+    (runner / 'downloads' / 'client.jar').write_bytes(b'download\n')
+    assert api.runner_config_repair_installed(str(repair_defaults).encode(), str(runner).encode(),
+                                              str(launcher).encode(), error, len(error)) > 0, error.value
+    repaired = (runner / 'runner.conf').read_bytes()
+    assert b'java_home=/app0/runtimes/jdk17\n' in repaired
+    assert b'jar=/app0/orbis/graphics/lib/orbis-launcher.jar\n' in repaired
+    assert b'version_metadata=/app0/manifests/launcher.json\n' in repaired
+    assert b'graphics_bundle=/app0/orbis/graphics\n' in repaired
+    assert b'display=gpu\n' in repaired, 'unrelated settings are preserved'
+    assert (runner / 'runner.conf.stale').read_bytes() == stale_conf
+    assert (runner / 'jvm-options.txt').read_bytes() == default_options
+    assert (runner / 'jvm-options.txt.stale').read_bytes() == stale_options
+    for name in ('main-class.txt', 'app-args.txt', 'target.jar', 'version.json'):
+        assert not (runner / name).exists(), name
+        assert (runner / (name + '.stale')).exists(), name
+    for name, payload in (('accounts.json', b'elyby account\n'),
+                          ('instances.json', b'instance\n'),
+                          ('licenses.json', b'verified license\n')):
+        assert (runner.parent / name).read_bytes() == payload, name
+    assert (runner / 'downloads' / 'client.jar').read_bytes() == b'download\n'
+
+    runner, launcher = prepare_stale('repair-pending-next')
+    (launcher / 'next-start').write_bytes(b'pending\n')
+    assert api.runner_config_repair_installed(str(repair_defaults).encode(), str(runner).encode(),
+                                              str(launcher).encode(), error, len(error)) == 0, error.value
+    assert (runner / 'runner.conf').read_bytes() == stale_conf, 'a prepared game launch is untouched'
+    assert (runner / 'target.jar').exists(), 'a prepared game launch keeps its target JAR'
+
+    runner, launcher = prepare_stale('repair-pending-journal')
+    (launcher / 'launch-preparation.json').write_bytes(b'{}\n')
+    assert api.runner_config_repair_installed(str(repair_defaults).encode(), str(runner).encode(),
+                                              str(launcher).encode(), error, len(error)) == 0, error.value
+    assert (runner / 'runner.conf').read_bytes() == stale_conf, 'a recovery journal blocks repair'
 # The SDK libc's lstat (via fstatat) and link are ENOSYS stubs; first start then failed on the console.
 import re
 source = (ROOT / 'tools/runner_config.c').read_text()
 assert not re.search(r'\b(lstat|fstatat|stat|link|linkat)\s*\(', source), 'runner_config.c must not use stat or link calls the Orbis libc stubs out'
-print('Installed runtime selection and exclusive first-start defaults passed')
+launcher_source = (ROOT / 'launcher.c').read_text()
+assert ('runner_config_repair_installed("/app0/defaults", RUNNER_ROOT, RUNNER_LAUNCH_HOME,'
+        in launcher_source), 'native launcher must supply the launch transaction home'
+header = (ROOT / 'tools/runner_config.h').read_text()
+assert 'const char *launch_home' in header, 'repair declaration must match the launcher call'
+print('Installed runtime selection, stale-state repair and data preservation passed')

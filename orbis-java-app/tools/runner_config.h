@@ -9,6 +9,10 @@
 #define RUNNER_GRAPHICS_BUNDLE "/app0/orbis/graphics"
 #define RUNNER_DESKTOP_BUNDLE "/app0/orbis/desktop"
 #define RUNNER_LAUNCHER_JAR RUNNER_GRAPHICS_BUNDLE "/lib/orbis-launcher.jar"
+/* Launcher-managed transaction files; their presence means runner overrides are intentional. */
+#define RUNNER_LAUNCH_HOME "/data/orbis-jdk/launcher"
+#define RUNNER_LAUNCH_NEXT "next-start"
+#define RUNNER_LAUNCH_JOURNAL "launch-preparation.json"
 #define RUNNER_PATH_CAPACITY 512
 enum RunnerDisplay { RUNNER_DISPLAY_CONSOLE = 0, RUNNER_DISPLAY_DESKTOP = 1, RUNNER_DISPLAY_GPU = 2 };
 #ifdef __cplusplus
@@ -31,6 +35,10 @@ typedef struct RunnerConfig {
 } RunnerConfig;
 int runner_config_load(const char *path, RunnerConfig *config, char *error, size_t error_size);
 int runner_config_seed_defaults(const char *defaults, const char *root, char *error, size_t error_size);
+/* Repair installed state left by older packages/probes on a cold start. Returns the number of
+ * repaired files; zero means nothing was changed. Pending launches are never repaired. */
+int runner_config_repair_installed(const char *defaults, const char *root, const char *launch_home,
+                                   char *error, size_t error_size);
 int runner_config_installed(RunnerConfig *config, char *error, size_t error_size);
 int runner_option_reserved(const char *option);
 #define RUNNER_VM_OPTION_CAPACITY 8192

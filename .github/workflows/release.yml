@@ -7,7 +7,7 @@ on:
     inputs:
       version:
         description: PS4 application version (XX.YY)
-        default: '01.06'
+        default: '01.07'
         required: true
         type: string
       draft_release:
@@ -38,6 +38,11 @@ jobs:
       # ORBIS_MSA_CLIENT_ID is optional: Ely.by-only builds can run without Microsoft sign-in.
       - name: Test orchestration
         run: python3 -m unittest discover -s orbis-launcher/tools/tests -v
+      - name: Test installed runner startup and cold-start upgrade repair
+        run: |
+          python3 orbis-launcher/orbis-java-app/tests/test_installed_runner.py
+          python3 orbis-launcher/orbis-java-app/tests/test_runner_config.py
+          python3 orbis-launcher/orbis-java-app/tests/test_runner_startup.py
       - name: Require pinned runtime and library releases
         run: |
           orbis-launcher/orbis pin-libraries --check
@@ -151,7 +156,7 @@ jobs:
           orbis-launcher/orbis seal
       - name: Assemble and validate PKG
         env:
-          APP_VERSION: ${{ inputs.version || '01.06' }}
+          APP_VERSION: ${{ inputs.version || '01.07' }}
         run: orbis-launcher/orbis package --version "$APP_VERSION"
       - name: Export reusable components and checksum release files
         shell: bash
@@ -164,7 +169,7 @@ jobs:
       - name: Save release outputs
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: cyrene-release-${{ inputs.version || '01.06' }}
+          name: cyrene-release-${{ inputs.version || '01.07' }}
           path: orbis-launcher/dist/
           if-no-files-found: error
           retention-days: 14

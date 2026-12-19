@@ -105,3 +105,13 @@ P0 — launch failures are observable and bounded; unsupported Ely.by Java-agent
 3. Confirm USB keyboard/mouse behavior in the launcher, then test an offline single-player instance.
 4. To enable Ely.by online play, build an Orbis runtime that includes `java.instrument`, publish it, update the runtime pin, and repeat authlib-injector testing on console.
 5. Only after console evidence exists, promote a release out of prerelease and remove the "not console-tested" warning.
+
+## In-place upgrade repair branch
+
+- Branch: `fix/upgrade-without-uninstall`, based on `feature/elyby-yggdrasil-auth` at `94f0e81`.
+- Owner's Cyrene PKG report: a black screen was fixed by deleting stale files under `/data/orbis-jdk` and making the remaining files writable. OFFprism shares this installed-state layout, so the same failure mode applies to older OFFprism installations.
+- The native runner now performs a guarded cold-start repair: stale `main-class.txt`, `app-args.txt`, `target.jar` and `version.json` are renamed to `.stale`; reserved JVM options and installed launcher JAR/metadata/bundle values are restored from `/app0/defaults`; settings are made writable; every overwritten file is backed up. `next-start` and `launch-preparation.json` transactions suppress repair so a prepared game launch is never altered. Accounts, instances, downloads, licenses and saves are untouched.
+- The package keeps `TITLE_ID=OJDK00003` and the same content ID. Default console version moves from `01.06` to `01.07`, so the new PKG installs over an older PKG without uninstalling it.
+- Release `checks` now compile the native config module and run installed-runner startup/repair tests.
+- Existing four releases and their tags are not edited, moved, deleted or republished. Any new release must be a deliberate, separately validated `01.07` release.
+- Console upgrade behavior remains unverified until the owner installs `01.07` over the old version on CUH-1216B and reports the result.
