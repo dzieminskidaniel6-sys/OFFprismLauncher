@@ -600,6 +600,21 @@ public final class LauncherLogicTest {
         check(reopened.list().isEmpty() && reopened.defaultAccount() == null,
                 "signing out the last account does not generate a replacement user");
 
+        // Unsupported schema numbers from older builds must not disable Accounts entirely.
+        AccountStore migrated = new AccountStore(root.resolve("schema-home"), Files.createDirectories(root.resolve("schema-runner")));
+        migrated.putElyBy("1234567890abcdef1234567890abcdef", "SchemaOwner", "access-token", "client-token");
+        Path migratedMetadata = root.resolve("schema-home/accounts/accounts.json");
+        com.google.gson.JsonObject future = com.google.gson.JsonParser.parseString(Files.readString(migratedMetadata)).getAsJsonObject();
+        future.addProperty("schema", 99);
+        Files.writeString(migratedMetadata, future.toString());
+        AccountStore reopenedFuture = new AccountStore(root.resolve("schema-home"), root.resolve("schema-runner"));
+        check(reopenedFuture.list().size() == 1 && reopenedFuture.defaultAccount().username().equals("SchemaOwner"),
+                "a structurally valid unsupported account schema is migrated without losing Ely.by entries");
+        check(com.google.gson.JsonParser.parseString(Files.readString(migratedMetadata)).getAsJsonObject().get("schema").getAsInt() == 1,
+                "migrated account metadata is rewritten at the current schema");
+        check(Files.exists(migratedMetadata.resolveSibling("accounts.json.unsupported-schema-99")),
+                "unsupported account metadata is backed up before migration");
+
         InstanceStore.Instance instance = new InstanceStore.Instance("i", "I", root.resolve("game"), root.resolve("x.json"),
                 "", 1024, 0, false);
         String[] configured = {"--assetsDir", "/elsewhere", "--width", "854"};

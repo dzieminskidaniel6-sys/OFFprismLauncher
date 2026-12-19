@@ -231,7 +231,22 @@ final class AccountStore {
             try {
                 JsonObject object = JsonParser.parseString(new String(LauncherFiles.read(metadata, MAX_METADATA),
                         StandardCharsets.UTF_8)).getAsJsonObject();
-                if (object.get("schema").getAsInt() != SCHEMA) throw new IOException("Unsupported account schema");
+                JsonElement schemaElement = object.get("schema");
+                int schema = schemaElement != null && schemaElement.isJsonPrimitive()
+                        && schemaElement.getAsJsonPrimitive().isNumber()
+                        ? schemaElement.getAsInt() : 0;
+                if (schema != SCHEMA) {
+                    // The account metadata shape has changed only by schema number; preserve
+                    // valid Ely.by/offline entries and quarantine the original file first.
+                    if (schema >= 0 && object.has("accounts") && object.get("accounts").isJsonArray()) {
+                        try {
+                            Path backup = metadata.resolveSibling("accounts.json.unsupported-schema-" + schema);
+                            if (!Files.exists(backup, LinkOption.NOFOLLOW_LINKS))
+                                Files.write(metadata.resolveSibling("accounts.json.unsupported-schema-" + schema),
+                                        LauncherFiles.read(metadata, MAX_METADATA), false);
+                        } catch (IOException ignored) { /* Loading may continue; saving will refresh metadata. */ }
+                    } else throw new IOException("Unsupported account schema");
+                }
                 defaultId = object.get("defaultId").getAsString();
                 JsonArray entries = object.getAsJsonArray("accounts");
                 for (JsonElement element : entries) {
