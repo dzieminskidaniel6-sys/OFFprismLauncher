@@ -13,13 +13,13 @@ class UpgradeVersionTests(unittest.TestCase):
         makefile = (ROOT / 'orbis-java-app/Makefile').read_text()
         version = re.search(r'^VERSION\s*\?=\s*(\d{2}\.\d{2})', makefile, re.MULTILINE)
         self.assertIsNotNone(version)
-        self.assertEqual(version.group(1), '01.07')
+        self.assertEqual(version.group(1), '01.08')
 
         workflow = (ROOT / '.github/workflows/release.yml').read_text()
-        self.assertIn("default: '01.07'", workflow)
-        self.assertNotIn("default: '01.06'", workflow)
-        self.assertNotIn("inputs.version || '01.06'", workflow)
-        self.assertNotIn("'01.06'", workflow)
+        self.assertIn("default: '01.08'", workflow)
+        self.assertNotIn("default: '01.07'", workflow)
+        self.assertNotIn("inputs.version || '01.07'", workflow)
+        self.assertNotIn("'01.07'", workflow)
 
     def test_package_identity_matches_the_installed_release(self):
         makefile = (ROOT / 'orbis-java-app/Makefile').read_text()

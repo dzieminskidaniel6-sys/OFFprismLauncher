@@ -8,7 +8,7 @@ on:
     inputs:
       version:
         description: PS4 application version (XX.YY)
-        default: '01.07'
+        default: '01.08'
         required: true
         type: string
       draft_release:
@@ -159,7 +159,7 @@ jobs:
           orbis-launcher/orbis seal
       - name: Assemble and validate PKG
         env:
-          APP_VERSION: ${{ inputs.version || '01.07' }}
+          APP_VERSION: ${{ inputs.version || '01.08' }}
         run: orbis-launcher/orbis package --version "$APP_VERSION"
       - name: Export reusable components and checksum release files
         shell: bash
@@ -172,7 +172,7 @@ jobs:
       - name: Save release outputs
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: cyrene-release-${{ inputs.version || '01.07' }}
+          name: cyrene-release-${{ inputs.version || '01.08' }}
           path: orbis-launcher/dist/
           if-no-files-found: error
           retention-days: 14
